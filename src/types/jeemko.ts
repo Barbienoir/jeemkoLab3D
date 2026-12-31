@@ -88,6 +88,13 @@ export interface CustomizationConfig {
   stlSizeBytes?: number;
   stlVolumeCm3?: number;
   stlId?: string;
+  /** Étiquette offerte : le texte et le logo vont dessus, pas sur l’objet */
+  tag?: boolean;
+  tagColorId?: string;
+  /** « Une autre idée ? » */
+  idea?: string;
+  ideaPhotoUrl?: string;
+  ideaPhotoName?: string;
 }
 
 export interface CartItem {

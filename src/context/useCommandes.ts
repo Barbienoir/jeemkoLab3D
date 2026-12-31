@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import * as serveur from '../serveur';
 import type { Fiche, NouvelleCommande } from '../serveur';
-import type { NotificationItem, Order, PaymentMethod } from '../types/jeemko';
+import type { CustomizationConfig, NotificationItem, Order, PaymentMethod } from '../types/jeemko';
 import { nowShortFr } from '../utils/format';
 
 /**
@@ -28,14 +28,20 @@ function useRelecture(actif: boolean, fn: () => void, delai: number, page = '') 
   }, [actif, fn, delai, page]);
 }
 
-/** Ajoute les commandes lues à celles de l’appareil. Le serveur ne renvoie pas les logos : on garde ceux de l’appareil. */
+/** Images d’un article, absentes de la réponse du serveur au client. */
+const images = (c: CustomizationConfig): Partial<CustomizationConfig> => ({
+  ...(c.customLogoDataUrl ? { customLogoDataUrl: c.customLogoDataUrl } : {}),
+  ...(c.ideaPhotoUrl ? { ideaPhotoUrl: c.ideaPhotoUrl } : {}),
+});
+
+/** Ajoute les commandes lues à celles de l’appareil. Le serveur ne renvoie pas les images : on garde celles de l’appareil. */
 function fusionner(avant: Order[], lues: Order[]): Order[] {
   const parJeton = new Map(lues.map((o) => [o.trackingToken, o]));
   const complete = (o: Order, a?: Order): Order => ({
     ...o,
     items: o.items.map((it, i) => {
-      const logo = a?.items[i]?.config.customLogoDataUrl;
-      return logo ? { ...it, config: { ...it.config, customLogoDataUrl: logo } } : it;
+      const c = a?.items[i]?.config;
+      return c ? { ...it, config: { ...it.config, ...images(c) } } : it;
     }),
   });
   const connues = new Set(avant.map((o) => o.trackingToken));
@@ -178,7 +184,7 @@ export function useCommandes({ miennes, setMiennes, erreur }: Options) {
         await relireAtelier();
         return o;
       }
-      return recevoir({ ...o, items: o.items.map((it, i) => ({ ...it, config: { ...it.config, customLogoDataUrl: p.items[i]?.config.customLogoDataUrl } })) });
+      return recevoir({ ...o, items: o.items.map((it, i) => ({ ...it, config: { ...it.config, ...images(p.items[i].config) } })) });
     },
     [admin, recevoir, relireAtelier],
   );

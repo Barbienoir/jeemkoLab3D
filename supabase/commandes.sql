@@ -71,11 +71,11 @@ language sql volatile set search_path = '' as $$
 $$;
 
 /* ---------- Ce que voit le client ----------
-   La note interne, l'archivage et le poids des logos restent à l'atelier. */
+   La note interne, l'archivage et le poids des logos et photos restent à l'atelier. */
 create or replace function public.vue_client(c public.commandes) returns jsonb
 language sql stable set search_path = '' as $$
   select (c.donnees - 'archived') || jsonb_build_object('code', c.code, 'trackingToken', c.jeton, 'internalNote', '',
-    'items', (select jsonb_agg(i #- '{config,customLogoDataUrl}' order by n) from jsonb_array_elements(c.donnees -> 'items') with ordinality as x(i, n)))
+    'items', (select jsonb_agg(i #- '{config,customLogoDataUrl}' #- '{config,ideaPhotoUrl}' order by n) from jsonb_array_elements(c.donnees -> 'items') with ordinality as x(i, n)))
 $$;
 
 /* ---------- Passer une commande ----------
@@ -140,6 +140,11 @@ begin
         'logoPreset', left(coalesce(i #>> '{config,logoPreset}', 'none'), 30),
         'customLogoName', left(i #>> '{config,customLogoName}', 200),
         'customLogoDataUrl', case when i #>> '{config,customLogoDataUrl}' ~ '^data:image/(png|jpeg|webp);base64,' then i #>> '{config,customLogoDataUrl}' end,
+        'tag', case when i #>> '{config,tag}' = 'true' then true end,
+        'tagColorId', left(i #>> '{config,tagColorId}', 60),
+        'idea', left(i #>> '{config,idea}', 1000),
+        'ideaPhotoName', left(i #>> '{config,ideaPhotoName}', 200),
+        'ideaPhotoUrl', case when i #>> '{config,ideaPhotoUrl}' ~ '^data:image/(png|jpeg|webp);base64,' then i #>> '{config,ideaPhotoUrl}' end,
         'stlFileName', left(i #>> '{config,stlFileName}', 200),
         'stlDimensionsMm', left(i #>> '{config,stlDimensionsMm}', 80),
         'stlId', left(i #>> '{config,stlId}', 80)))

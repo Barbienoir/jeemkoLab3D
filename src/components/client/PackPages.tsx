@@ -76,7 +76,7 @@ export const PackPage: React.FC<{ id: string; navigate: Navigate }> = ({ id, nav
       </div>
       <Section className="mt-5" title={tr('Dans ce pack', 'In this pack')} icon={Package}>
         <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
-          {items.map((p) => <div key={p.id} className="soft border line rounded-xl overflow-hidden flex flex-col"><ProductThumb name={pname(p, lang)} imageUrl={p.imageUrl} model3d={p.model3d} aspectClass="aspect-[8/5]" /><div className="p-3.5 flex-1 flex flex-col"><p className="text-sm font-bold">{pname(p, lang)}</p><div className="flex gap-2 mt-auto pt-3">{p.customizable && <Btn size="sm" tone="navy" className="!min-h-10" onClick={() => navigate('studio', { productId: p.id })}>{tr('Personnaliser', 'Customize')}</Btn>}<Btn size="sm" tone="outline" className="!min-h-10" onClick={() => navigate('product', { id: p.id })}>{tr('Détail', 'Details')}</Btn></div></div></div>)}
+          {items.map((p) => <div key={p.id} className="soft border line rounded-xl overflow-hidden flex flex-col"><ProductThumb name={pname(p, lang)} imageUrl={p.imageUrl} model3d={p.model3d} aspectClass="aspect-[8/5]" /><div className="p-3.5 flex-1 flex flex-col"><p className="text-sm font-bold">{pname(p, lang)}</p><div className="flex gap-2 mt-auto pt-3"><Btn size="sm" tone="navy" className="!min-h-10" onClick={() => navigate('studio', { productId: p.id })}>{tr('Personnaliser', 'Customize')}</Btn><Btn size="sm" tone="outline" className="!min-h-10" onClick={() => navigate('product', { id: p.id })}>{tr('Détail', 'Details')}</Btn></div></div></div>)}
         </div>
       </Section>
       <Section className="mt-5" title={tr('Ce qui est compris', 'What is included')} icon={CircleCheck}><Checks items={tr(['Chaque objet garde sa couleur, son texte et son logo.', 'Vous pouvez ajouter ou retirer un objet.', 'L’atelier vérifie tout avant l’impression.'], ['Each object keeps its color, text and logo.', 'You can add or remove an object.', 'The workshop checks everything before printing.'])} /></Section>
@@ -104,7 +104,7 @@ export const PackBuilderPage: React.FC<{ id: string; navigate: Navigate }> = ({ 
     const same = names.length === items.length && items.every((p) => sel.includes(p.id));
     addToCart({ ...toCartItem(pack, baseConfig(color), 1, total), productName: same ? pack.name : `${pack.name} (${names.join(', ')})` });
   };
-  const firstCustom = rows.find((p) => sel.includes(p.id) && p.customizable);
+  const firstCustom = rows.find((p) => sel.includes(p.id));
   return (
     <div className={wrap}>
       <BackBtn />

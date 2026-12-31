@@ -230,8 +230,8 @@ export const ProductPage: React.FC<{ id: string; navigate: Navigate }> = ({ id, 
             {[[tr('Délai', 'Lead time'), `${product.leadTimeHours} h`], ['Dimensions', dims], [tr('Matière', 'Material'), tr('Plastique solide', 'Solid plastic')]].map(([a, b]) => <div key={a}><dt className="ink-3">{a}</dt><dd className="font-bold mt-0.5">{b}</dd></div>)}
           </dl>
           <div className="mt-5 space-y-2.5">
-            {product.customizable && <Btn full size="lg" icon={Sparkles} onClick={() => navigate('studio', { productId: product.id, colorId })}>{tr('Personnaliser en 3D', 'Customize in 3D')}</Btn>}
-            <Btn full size="lg" tone={product.customizable ? 'navy' : 'primary'} onClick={() => addToCart(toCartItem(product, baseConfig(color)))}><CartIcon className="w-5 h-5" variant="add" />{tr('Ajouter au panier', 'Add to cart')}</Btn>
+            <Btn full size="lg" icon={Sparkles} onClick={() => navigate('studio', { productId: product.id, colorId })}>{product.customizable ? tr('Personnaliser en 3D', 'Customize in 3D') : tr('Personnaliser', 'Customize')}</Btn>
+            <Btn full size="lg" tone="navy" onClick={() => addToCart(toCartItem(product, baseConfig(color)))}><CartIcon className="w-5 h-5" variant="add" />{tr('Ajouter au panier', 'Add to cart')}</Btn>
           </div>
           <button type="button" onClick={() => navigate('custom', { tab: 'idea', b2b: '1', refProduct: name })} className="mt-3 text-left text-xs font-semibold ink-2 underline underline-offset-4 py-1">{tr('Besoin d’un lot pour votre entreprise, école ou événement ? Demander un devis.', 'Need a batch for your company, school or event? Request a quote.')}</button>
           <div className="mt-4 flex gap-5 border-b line" role="tablist">

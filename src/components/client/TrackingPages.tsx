@@ -6,7 +6,7 @@ import type { Navigate, Order, QuoteRequest } from '../../types/jeemko';
 import { buildWhatsappUrl, computeDeposit, deliveryStatusLabel, formatFcfa, normalizePhone, orderStatusLabel, paymentMethodLabel, paymentStatusLabel, productionStatusLabel, quoteStatusLabel, trackingUrl } from '../../utils/format';
 import { QrCodeSvg } from '../shared/QrCodeSvg';
 import { BackBtn, Badge, Btn, Card, cx, Dialog, Field, Info, Input, Row, Section, StateCard, Textarea, useTr } from '../shared/ui';
-import { Eyebrow, ItemLine, toCartItem, useItemDetail, useItemName } from './parts';
+import { Eyebrow, hasIdea, ItemLine, toCartItem, useItemDetail, useItemName } from './parts';
 import { PaidRow, Radio, zoneLabel } from './CheckoutPages';
 import { MissingOrder } from './MissingOrder';
 import { NotFoundPage } from './InfoPages';
@@ -43,7 +43,7 @@ function useReorder(navigate: Navigate) {
   return (o: Order) => {
     const first = o.items[0];
     const p = findProduct(first.productId);
-    if (o.items.length === 1 && p?.customizable && !p.isPack) {
+    if (o.items.length === 1 && p && !p.isPack && (p.customizable || first.config.tag || hasIdea(first.config))) {
       setPendingCreation(toCartItem(p, first.config, first.quantity));
       navigate('studio', { resume: '1' });
       return;
@@ -188,7 +188,7 @@ export const TrackDetailPage: React.FC<{ code: string; navigate: Navigate }> = (
           <Card className="p-5 sm:p-6">
             <h2 className="font-display text-[1.125rem] font-extrabold mb-4">{tr('Détails', 'Details')}</h2>
             <div className="space-y-2.5">
-              {o.items.map((i) => <div key={i.id} className="flex justify-between gap-4 text-sm"><span className="ink-2">{i.quantity} × {nameOf(i)}{i.config.text && ` (« ${i.config.text} »)`}</span><span className="font-bold tabular-nums whitespace-nowrap">{formatFcfa(i.unitPrice * i.quantity)}</span></div>)}
+              {o.items.map((i) => <div key={i.id} className="flex justify-between gap-4 text-sm"><span className="ink-2">{i.quantity} × {nameOf(i)}{i.config.tag ? ` (${tr('étiquette offerte', 'free label')}${i.config.text ? ` «\u00a0${i.config.text}\u00a0»` : ''})` : i.config.text && ` («\u00a0${i.config.text}\u00a0»)`}{hasIdea(i.config) && <span className="block text-xs font-semibold warn">{tr('Idée à confirmer par l’atelier', 'Idea to be confirmed by the workshop')}</span>}</span><span className="font-bold tabular-nums whitespace-nowrap">{formatFcfa(i.unitPrice * i.quantity)}</span></div>)}
               <div className="border-t line pt-2.5 space-y-2"><Row label={tr('Livraison', 'Delivery')}>{o.deliveryFee ? formatFcfa(o.deliveryFee) : tr('Gratuit', 'Free')}</Row><Row label="Total">{formatFcfa(o.total)}</Row><PaidRow o={o} /></div>
             </div>
             <div className="border-t line mt-4 pt-4 flex items-center gap-3.5"><QrCodeSvg value={trackingUrl(o)} size={84} /><div className="text-xs"><p className="ink-3">{tr('Lien de suivi personnel', 'Personal tracking link')}</p><a className="ok font-bold inline-flex items-center gap-1.5 min-h-9" target="_blank" rel="noreferrer" href={buildWhatsappUrl(settings.whatsappPhone, tr(`Bonjour, je vous écris au sujet de ma commande ${o.code}.`, `Hello, I am writing about my order ${o.code}.`))}><MessageCircle className="w-4 h-4" />{tr('WhatsApp atelier', 'Workshop WhatsApp')}</a></div></div>

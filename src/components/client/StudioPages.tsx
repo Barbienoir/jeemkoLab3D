@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ArrowLeft, ArrowRight, Ban, Box, Check, Heart, Image as ImageIcon, Mic, Palette, ShieldCheck, Sparkles, Star, Tag, Type, Upload } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Ban, Box, Check, Heart, Image as ImageIcon, Lightbulb, Mic, Palette, ShieldCheck, Sparkles, Star, Tag, Trash2, Type, Upload } from 'lucide-react';
 import { useStore } from '../../context/StoreContext';
 import { dimsFor, hasSizes, priceFor, STUDIO_IDS } from '../../data/collection';
 import type { CustomizationConfig, LogoPreset, Navigate, Product, ProductSize, TextFontStyle } from '../../types/jeemko';
@@ -7,13 +7,19 @@ import { computeDeposit, formatFcfa, sizeDimensions } from '../../utils/format';
 import { listen } from '../../utils/speech';
 import { CartIcon } from '../shared/CartIcon';
 import { ProductThumb } from '../shared/ProductThumb';
+import { TaggedPhoto } from '../shared/TagLabel';
 import { Viewer3D } from '../studio/Viewer3D';
-import { BackBtn, Btn, Card, cx, Input, Row, useTr } from '../shared/ui';
+import { BackBtn, Btn, Card, cx, Input, Row, Textarea, useTr } from '../shared/ui';
 import { Qty } from './swatches';
-import { COLOR_ONLY, useCustomizable, pname, shortColor, toCartItem, useItemDetail, useItemName } from './parts';
+import { hasIdea, isTagged, TAG_TEXT_MAX, useCustomizable, pname, shortColor, toCartItem, useItemDetail, useItemName } from './parts';
 
 const tile = (on: boolean) => cx('relative rounded-xl border-2 transition-colors', on ? 'border-jeemko-yellow' : 'border-slate-200 dark:border-slate-700 hover:border-slate-300 dark:hover:border-slate-500');
 const Tick = () => <span className="absolute -top-2 -right-2 z-10 w-5 h-5 rounded-full bg-jeemko-yellow text-jeemko-navy flex items-center justify-center"><Check className="w-3 h-3" strokeWidth={3} /></span>;
+
+const Free = () => {
+  const tr = useTr();
+  return <span className="inline-flex items-center rounded-full bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-300 px-2.5 py-1 text-xs font-bold font-sans">{tr('Offerte', 'Free')}</span>;
+};
 
 /* ---------------------------------------------------------------- C05, C06 */
 export const StudioPage: React.FC<{ params: Record<string, string>; navigate: Navigate }> = ({ params, navigate }) => {
@@ -26,7 +32,8 @@ export const StudioPage: React.FC<{ params: Record<string, string>; navigate: Na
   const init: Partial<CustomizationConfig> = saved?.config || resumed?.config || {};
   const startId = saved?.productId || resumed?.productId || params.productId || STUDIO_IDS[0];
 
-  const ids = STUDIO_IDS.includes(startId) || !findProduct(startId)?.customizable ? STUDIO_IDS : [startId, ...STUDIO_IDS];
+  const first = findProduct(startId);
+  const ids = STUDIO_IDS.includes(startId) || !first || first.isPack ? STUDIO_IDS : [startId, ...STUDIO_IDS];
   const models = ids.map(findProduct).filter((p): p is Product => !!p && p.visible);
   const colorList = colors.filter((c) => c.available);
 
@@ -43,37 +50,49 @@ export const StudioPage: React.FC<{ params: Record<string, string>; navigate: Na
   const [qty, setQty] = useState(resumed?.quantity || 1);
   const [view, setView] = useState<{ kind: 'spin' | 'front' | 'back' | 'side'; n: number }>({ kind: 'front', n: 0 });
   const [photo, setPhoto] = useState(false);
-  const [engraveOnly, setEngraveOnly] = useState(false);
-  const modelsRef = useRef<HTMLDivElement>(null);
+  const [tagColorId, setTagColorId] = useState(init.tagColorId || 'white');
+  const [idea, setIdea] = useState(init.idea || '');
+  const [ideaPhoto, setIdeaPhoto] = useState<{ url: string; name: string } | null>(init.ideaPhotoUrl ? { url: init.ideaPhotoUrl, name: init.ideaPhotoName || 'Photo' } : null);
+  const [ideaOpen, setIdeaOpen] = useState(hasIdea(init as CustomizationConfig));
+  const ideaRef = useRef<HTMLInputElement>(null);
   const [listening, setListening] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
 
   const product = models.find((m) => m.id === pid) || models[0];
   const color = colors.find((c) => c.id === colorId) || colors[0];
-  const isColorOnly = (p: Product) => COLOR_ONLY.includes(p.id) || p.maxTextLength === 0;
-  const colorOnly = isColorOnly(product);
-  const max = Math.max(product.maxTextLength, 3);
+  // Objet difficile à graver : le texte et le logo vont sur une étiquette offerte.
+  const tagged = isTagged(product);
+  const photoOnly = product.model3d === 'stl-custom';
+  const max = tagged ? TAG_TEXT_MAX : Math.max(product.maxTextLength, 3);
+  const tagColors = ['white', 'yellow', 'black', 'red'].map((id) => colors.find((c) => c.id === id && (c.available || c.id === 'white'))).filter((c): c is NonNullable<typeof c> => !!c);
+  const tagColor = tagColors.find((c) => c.id === tagColorId) || tagColors[0];
+  const under = tagged ? tagColor.id : colorId;
+  /** Le jaune sur blanc, ou l’inverse, ne se lit pas sur une étiquette. */
+  const badInk = (id: string) => id === under || (tagged && ['white', 'yellow'].includes(id) && ['white', 'yellow'].includes(under));
   const sized = hasSizes(product.id);
   const unit = priceFor(product, sized ? size : 'S');
   const total = unit * qty;
   const inkHex: Record<string, string> = { black: '#14181F', white: '#F4F3EF', yellow: '#F6C343' };
-  const shownText = colorOnly ? '' : text;
-  const shownLogo: LogoPreset = colorOnly ? 'none' : logo;
+  const hasTag = tagged && (!!text.trim() || logo !== 'none');
 
-  // Le texte reste lisible : on évite une encre identique à la couleur de l’objet.
+  // Le texte reste lisible : on évite une encre trop proche de la couleur du fond.
+  const unreadable = badInk(ink);
   useEffect(() => {
-    if (ink === colorId) setInk(colorId === 'black' ? 'white' : 'black');
-  }, [colorId, ink]);
+    if (unreadable) setInk(under === 'black' ? 'white' : 'black');
+  }, [unreadable, under]);
   useEffect(() => {
     if (text.length > max) setText((t) => t.slice(0, max));
   }, [max, text.length]);
 
   const config = (): CustomizationConfig => ({
-    colorId: color.id, textColorId: ink, text: shownText.trim(), fontStyle: font, reliefStyle: 'relief', finish: color.finish,
-    size: sized ? size : 'S', logoPreset: shownLogo,
-    customLogoDataUrl: shownLogo === 'custom' ? logoFile?.url : undefined,
-    customLogoName: shownLogo === 'custom' ? logoFile?.name : undefined,
+    colorId: color.id, textColorId: ink, text: text.trim(), fontStyle: font, reliefStyle: 'relief', finish: color.finish,
+    size: sized ? size : 'S', logoPreset: logo,
+    customLogoDataUrl: logo === 'custom' ? logoFile?.url : undefined,
+    customLogoName: logo === 'custom' ? logoFile?.name : undefined,
+    ...(hasTag ? { tag: true, tagColorId: tagColor.id } : {}),
+    ...(idea.trim() ? { idea: idea.trim() } : {}),
+    ...(ideaPhoto ? { ideaPhotoUrl: ideaPhoto.url, ideaPhotoName: ideaPhoto.name } : {}),
   });
   const order = () => { setPendingCreation(toCartItem(product, config(), qty, unit)); navigate('review-creation'); };
   const add = () => addToCart(toCartItem(product, config(), qty, unit));
@@ -84,35 +103,43 @@ export const StudioPage: React.FC<{ params: Record<string, string>; navigate: Na
     if (!ok) return pushToast(tr('La dictée n’est pas disponible sur ce navigateur.', 'Dictation is not available in this browser.'), 'info');
     setListening(true);
   };
-  const pickLogo = (file?: File) => {
-    if (!file) return;
-    if (!/^image\/(png|jpe?g|svg\+xml|webp)$/.test(file.type)) return pushToast(tr('Choisissez un logo PNG, JPG ou SVG.', 'Choose a PNG, JPG or SVG logo.'), 'error');
-    if (file.size > settings.limits.maxLogoMb * 1048576) return pushToast(tr(`Le logo dépasse ${settings.limits.maxLogoMb} Mo.`, `The logo is over ${settings.limits.maxLogoMb} MB.`), 'error');
+  /** Réduit l’image pour qu’elle tienne dans la mémoire de l’appareil. */
+  const readImage = (file: File, side: number, type: 'image/png' | 'image/jpeg', done: (url: string) => void) => {
     const r = new FileReader();
     r.onload = () => {
-      // Réduit l’image pour qu’elle tienne dans la mémoire de l’appareil.
       const img = new Image();
       img.onload = () => {
-        const k = Math.min(1, 512 / Math.max(img.width || 512, img.height || 512));
+        const k = Math.min(1, side / Math.max(img.width || side, img.height || side));
         const c = document.createElement('canvas');
-        c.width = Math.max(1, Math.round((img.width || 512) * k));
-        c.height = Math.max(1, Math.round((img.height || 512) * k));
-        c.getContext('2d')?.drawImage(img, 0, 0, c.width, c.height);
-        setLogoFile({ url: c.toDataURL('image/png'), name: file.name });
-        setLogo('custom');
+        c.width = Math.max(1, Math.round((img.width || side) * k));
+        c.height = Math.max(1, Math.round((img.height || side) * k));
+        const ctx = c.getContext('2d');
+        if (ctx && type === 'image/jpeg') { ctx.fillStyle = '#FFFFFF'; ctx.fillRect(0, 0, c.width, c.height); }
+        ctx?.drawImage(img, 0, 0, c.width, c.height);
+        done(c.toDataURL(type, 0.75));
         pushToast('Fichier ajouté');
       };
-      img.onerror = () => pushToast(tr('Ce logo ne s’ouvre pas. Essayez un autre fichier.', 'This logo cannot be opened. Try another file.'), 'error');
+      img.onerror = () => pushToast(tr('Cette image ne s’ouvre pas. Essayez un autre fichier.', 'This image cannot be opened. Try another file.'), 'error');
       img.src = String(r.result);
     };
     r.readAsDataURL(file);
   };
+  const pickLogo = (file?: File) => {
+    if (!file) return;
+    if (!/^image\/(png|jpe?g|svg\+xml|webp)$/.test(file.type)) return pushToast(tr('Choisissez un logo PNG, JPG ou SVG.', 'Choose a PNG, JPG or SVG logo.'), 'error');
+    if (file.size > settings.limits.maxLogoMb * 1048576) return pushToast(tr(`Le logo dépasse ${settings.limits.maxLogoMb} Mo.`, `The logo is over ${settings.limits.maxLogoMb} MB.`), 'error');
+    readImage(file, 512, 'image/png', (url) => { setLogoFile({ url, name: file.name }); setLogo('custom'); });
+  };
+  const pickIdeaPhoto = (file?: File) => {
+    if (!file) return;
+    if (!file.type.startsWith('image/')) return pushToast(tr('Choisissez une photo.', 'Choose a photo.'), 'error');
+    readImage(file, 800, 'image/jpeg', (url) => setIdeaPhoto({ url, name: file.name }));
+  };
 
   /* --- blocs partagés entre Guidé et Avancé --- */
-  const modelGrid = (cols: string) => (<>
-    {engraveOnly && <div className="flex flex-wrap items-center justify-between gap-2 mb-3" role="status"><span className="text-sm font-bold">{tr('Objets à graver', 'Objects to engrave')}</span><Btn size="sm" tone="outline" onClick={() => setEngraveOnly(false)}>{tr('Voir tous les objets', 'See all objects')}</Btn></div>}
+  const modelGrid = (cols: string) => (
     <div className={cx('grid gap-3', cols)}>
-      {models.filter((m) => !engraveOnly || !isColorOnly(m)).map((m) => (
+      {models.map((m) => (
         <button key={m.id} type="button" aria-pressed={m.id === product.id} onClick={() => { setPid(m.id); setPhoto(false); }} className={cx(tile(m.id === product.id), 'text-left overflow-visible flex flex-col')}>
           {m.id === product.id && <Tick />}
           <span className="block w-full rounded-t-[0.625rem] overflow-hidden"><ProductThumb name={pname(m, lang)} imageUrl={m.imageUrl} model3d={m.model3d} aspectClass="aspect-[8/5]" /></span>
@@ -120,7 +147,7 @@ export const StudioPage: React.FC<{ params: Record<string, string>; navigate: Na
         </button>
       ))}
     </div>
-  </>);
+  );
   const colorGrid = (
     <div className="grid grid-cols-5 gap-2">
       {(mode === 'guided' ? colorList.filter((c) => c.id !== 'gold') : colorList).map((c) => (
@@ -132,27 +159,19 @@ export const StudioPage: React.FC<{ params: Record<string, string>; navigate: Na
       ))}
     </div>
   );
-  const showEngravable = () => {
-    setEngraveOnly(true);
-    if (mode === 'guided') goStep(0);
-    else window.setTimeout(() => modelsRef.current?.scrollIntoView({ block: 'start' }), 30);
-  };
-  const onlyColorNote = (
-    <div className="rounded-xl border border-jeemko-yellow/60 bg-jeemko-amber-light dark:bg-slate-800 p-4">
-      <p className="text-sm font-medium flex gap-2.5"><Palette className="w-5 h-5 warn shrink-0" /><span>{tr('Désolé, cet objet se personnalise seulement par la couleur. Envie d’un prénom ou d’un logo ?', 'Sorry, only the color of this object can be changed. Would you like a name or a logo?')}</span></p>
-      <Btn full className="mt-3" iconRight={ArrowRight} onClick={showEngravable}>{tr('Voir les objets à graver', 'See objects to engrave')}</Btn>
-    </div>
-  );
-  const textBlock = colorOnly ? onlyColorNote : (
+  const free = <Free />;
+  const tagIntro = <p className="text-sm ink-2">{tr('Ajoutez votre touche : une étiquette avec un prénom, un message ou un logo.', 'Add your touch: a label with a name, a message or a logo.')}</p>;
+  const textBlock = (
     <div className="space-y-4">
+      {tagged && tagIntro}
       <div>
         <div className="flex gap-2">
-          <Input value={text} maxLength={max} onChange={(e) => setText(e.target.value)} aria-label={tr('Prénom ou texte', 'Name or text')} placeholder={tr('Ex. AWA', 'E.g. AWA')} className="!font-bold !text-[1rem]" />
+          <Input value={text} maxLength={max} onChange={(e) => setText(e.target.value)} aria-label={tagged ? tr('Texte de l’étiquette', 'Label text') : tr('Prénom ou texte', 'Name or text')} placeholder={tr('Ex. AWA', 'E.g. AWA')} className="!font-bold !text-[1rem]" />
           <button type="button" onClick={dictate} aria-pressed={listening} aria-label={tr('Dicter le texte', 'Dictate the text')} className={cx('w-12 rounded-xl border line-strong inline-flex items-center justify-center shrink-0', listening && 'bg-jeemko-yellow text-jeemko-navy animate-pulse')}><Mic className="w-5 h-5" /></button>
         </div>
-        <p className="text-xs ink-3 mt-1.5 flex justify-between gap-2"><span>{listening ? tr('Je vous écoute…', 'Listening…') : tr('Touchez un exemple pour le voir sur l’objet', 'Tap an example to see it on the object')}</span><span className="tabular-nums">{text.length} / {max}</span></p>
+        <p className="text-xs ink-3 mt-1.5 flex justify-between gap-2"><span>{listening ? tr('Je vous écoute…', 'Listening…') : tagged ? tr('Touchez un exemple pour le voir sur l’étiquette', 'Tap an example to see it on the label') : tr('Touchez un exemple pour le voir sur l’objet', 'Tap an example to see it on the object')}</span><span className="tabular-nums whitespace-nowrap">{text.length} / {max}</span></p>
         <div className="flex flex-wrap gap-2 mt-2.5">
-          {['AWA', 'MOUSSA', 'FATOU', tr('MERCI', 'THANKS'), ''].map((w) => <button key={w || 'none'} type="button" aria-pressed={text === w} onClick={() => setText(w)} className={cx(tile(text === w), 'min-h-9 px-3 text-xs font-bold')}>{w || tr('Sans texte', 'No text')}</button>)}
+          {(tagged ? ['AWA', tr('MERCI', 'THANKS'), tr('BONNE FÊTE', 'HAPPY DAY'), ''] : ['AWA', 'MOUSSA', 'FATOU', tr('MERCI', 'THANKS'), '']).map((w) => <button key={w || 'none'} type="button" aria-pressed={text === w && (!tagged || !!w || logo === 'none')} onClick={() => { setText(w); if (tagged && !w) setLogo('none'); }} className={cx(tile(text === w && (!tagged || !!w || logo === 'none')), 'min-h-9 px-3 text-xs font-bold')}>{w || (tagged ? tr('Sans étiquette', 'No label') : tr('Sans texte', 'No text'))}</button>)}
         </div>
       </div>
       <div>
@@ -161,15 +180,23 @@ export const StudioPage: React.FC<{ params: Record<string, string>; navigate: Na
           {([['Bricolage', tr('Classique', 'Classic'), 'font-display font-extrabold'], ['Manrope', tr('Manuscrit', 'Script'), 'font-[Pacifico]']] as [TextFontStyle, string, string][]).map(([id, l, f]) => <button key={id} type="button" aria-pressed={font === id} onClick={() => setFont(id)} className={cx(tile(font === id), 'min-h-12 text-[1.0625rem]', f)}>{font === id && <Tick />}{l}</button>)}
         </div>
       </div>
+      {tagged && (
+        <div>
+          <p className="text-sm font-bold mb-2">{tr('Couleur de l’étiquette', 'Label color')}</p>
+          <div className="grid grid-cols-4 gap-2">
+            {tagColors.map((c) => <button key={c.id} type="button" aria-pressed={c.id === tagColor.id} onClick={() => setTagColorId(c.id)} className={cx(tile(c.id === tagColor.id), 'min-h-16 flex flex-col items-center justify-center gap-1.5 text-xs font-bold')}>{c.id === tagColor.id && <Tick />}<span className="w-6 h-6 rounded-full border border-black/10 dark:border-white/20" style={{ backgroundColor: c.hex }} />{shortColor(c, lang)}</button>)}
+          </div>
+        </div>
+      )}
       <div>
         <p className="text-sm font-bold mb-2">{tr('Couleur du texte et du logo', 'Text and logo color')}</p>
         <div className="grid grid-cols-3 gap-2.5">
-          {([['black', tr('Noir', 'Black')], ['white', tr('Blanc', 'White')], ['yellow', tr('Jaune', 'Yellow')]]).map(([id, l]) => <button key={id} type="button" disabled={id === colorId} aria-pressed={ink === id} onClick={() => setInk(id)} className={cx(tile(ink === id), 'min-h-11 flex items-center justify-center gap-2 text-xs font-bold disabled:opacity-40')}><span className="w-5 h-5 rounded-full border border-black/10 dark:border-white/20" style={{ backgroundColor: inkHex[id] }} />{l}</button>)}
+          {([['black', tr('Noir', 'Black')], ['white', tr('Blanc', 'White')], ['yellow', tr('Jaune', 'Yellow')]]).map(([id, l]) => <button key={id} type="button" disabled={badInk(id)} aria-pressed={ink === id} onClick={() => setInk(id)} className={cx(tile(ink === id), 'min-h-11 flex items-center justify-center gap-2 text-xs font-bold disabled:opacity-40')}><span className="w-5 h-5 rounded-full border border-black/10 dark:border-white/20" style={{ backgroundColor: inkHex[id] }} />{l}</button>)}
         </div>
       </div>
     </div>
   );
-  const logoBlock = colorOnly ? onlyColorNote : (
+  const logoBlock = (
     <div>
       <div className="grid grid-cols-2 gap-2.5">
         {([['none', tr('Sans logo', 'No logo'), Ban], ['jeemko', tr('Logo Jeemko', 'Jeemko logo'), Tag], ['heart', tr('Cœur', 'Heart'), Heart], ['star', tr('Étoile', 'Star'), Star]] as [LogoPreset, string, React.ElementType][]).map(([id, l, I]) => (
@@ -187,8 +214,28 @@ export const StudioPage: React.FC<{ params: Record<string, string>; navigate: Na
       <input ref={fileRef} type="file" accept="image/png,image/jpeg,image/svg+xml,image/webp" className="sr-only" tabIndex={-1} aria-label={tr('Importer un logo', 'Upload a logo')} onChange={(e) => { pickLogo(e.target.files?.[0]); e.target.value = ''; }} />
     </div>
   );
+  const ideaBlock = (
+    <div className="soft border line rounded-xl">
+      <button type="button" aria-expanded={ideaOpen} onClick={() => setIdeaOpen((v) => !v)} className="w-full p-3.5 flex items-center gap-3 text-left">
+        <Lightbulb className="w-5 h-5 warn shrink-0" />
+        <span className="flex-1 min-w-0"><span className="block text-sm font-bold">{tr('Une autre idée ?', 'Another idea?')}</span><span className="block text-xs ink-3">{tr('Une forme, un dessin, un détail : dites-le à l’atelier.', 'A shape, a drawing, a detail: tell the workshop.')}</span></span>
+        <ArrowRight className={cx('w-4 h-4 ink-3 transition-transform', ideaOpen && 'rotate-90')} />
+      </button>
+      {ideaOpen && (
+        <div className="px-3.5 pb-3.5 space-y-2.5">
+          <Textarea rows={3} maxLength={300} value={idea} onChange={(e) => setIdea(e.target.value)} aria-label={tr('Décrivez votre idée', 'Describe your idea')} placeholder={tr('Décrivez votre idée', 'Describe your idea')} />
+          {ideaPhoto
+            ? <div className="flex items-center gap-3"><img src={ideaPhoto.url} alt="" className="w-14 h-14 rounded-lg object-cover" /><span className="flex-1 min-w-0 text-sm font-bold truncate">{ideaPhoto.name}</span><button type="button" onClick={() => setIdeaPhoto(null)} aria-label={tr('Retirer la photo', 'Remove the photo')} className="w-11 h-11 rounded-xl border line-strong inline-flex items-center justify-center"><Trash2 className="w-4 h-4" /></button></div>
+            : <Btn full tone="outline" icon={ImageIcon} onClick={() => ideaRef.current?.click()}>{tr('Ajouter une photo', 'Add a photo')}</Btn>}
+          <input ref={ideaRef} type="file" accept="image/*" className="sr-only" tabIndex={-1} aria-label={tr('Ajouter une photo', 'Add a photo')} onChange={(e) => { pickIdeaPhoto(e.target.files?.[0]); e.target.value = ''; }} />
+          <p className="text-xs ink-2">{tr('L’atelier vous confirme si c’est possible, et le prix, avant de fabriquer.', 'The workshop confirms if it is possible, and the price, before making it.')}</p>
+        </div>
+      )}
+    </div>
+  );
   const orderBlock = (
     <div className="space-y-4">
+      {ideaBlock}
       {sized && (
         <div className="flex items-center justify-between gap-3">
           <span className="text-sm font-bold">{tr('Taille', 'Size')}</span>
@@ -207,9 +254,9 @@ export const StudioPage: React.FC<{ params: Record<string, string>; navigate: Na
     </div>
   );
 
-  const stepNames = tr(['Modèle', 'Couleur', 'Texte', 'Logo', 'Validation'], ['Model', 'Color', 'Text', 'Logo', 'Review']);
-  const stepTitles = tr(['Choisir le modèle', 'Choisir la couleur', 'Ajouter un prénom', 'Ajouter un logo', 'Vérifier et commander'], ['Choose the model', 'Choose the color', 'Add a name', 'Add a logo', 'Check and order']);
-  const nextNames = tr(['couleur', 'texte', 'logo', 'validation'], ['color', 'text', 'logo', 'review']);
+  const stepNames = tagged ? tr(['Modèle', 'Couleur', 'Étiquette', 'Logo', 'Validation'], ['Model', 'Color', 'Label', 'Logo', 'Review']) : tr(['Modèle', 'Couleur', 'Texte', 'Logo', 'Validation'], ['Model', 'Color', 'Text', 'Logo', 'Review']);
+  const stepTitles = tagged ? tr(['Choisir le modèle', 'Choisir la couleur', 'Ajouter une étiquette', 'Un logo sur l’étiquette', 'Vérifier et commander'], ['Choose the model', 'Choose the color', 'Add a label', 'A logo on the label', 'Check and order']) : tr(['Choisir le modèle', 'Choisir la couleur', 'Ajouter un prénom', 'Ajouter un logo', 'Vérifier et commander'], ['Choose the model', 'Choose the color', 'Add a name', 'Add a logo', 'Check and order']);
+  const nextNames = tagged ? tr(['couleur', 'étiquette', 'logo', 'validation'], ['color', 'label', 'logo', 'review']) : tr(['couleur', 'texte', 'logo', 'validation'], ['color', 'text', 'logo', 'review']);
   const goStep = (n: number) => {
     setStep(n);
     if (window.innerWidth < 1024) window.setTimeout(() => panelRef.current?.scrollIntoView({ block: 'nearest' }), 30);
@@ -234,15 +281,17 @@ export const StudioPage: React.FC<{ params: Record<string, string>; navigate: Na
         <div className={cx('space-y-6', mode === 'guided' && 'lg:sticky lg:top-20')}>
           <Card className="overflow-hidden">
             <div className="relative">
-              <Viewer3D modelKind={product.model3d} colorHex={color.hex} text={shownText} textColorHex={inkHex[ink] || '#14181F'} fontStyle={font} finish={color.finish} size={sized ? size : 'S'} logoPreset={shownLogo} customLogoDataUrl={logoFile?.url} darkBg={darkMode} showControls={false} heightClass="aspect-[4/3]" view={view} />
-              {product.imageUrl && <div aria-hidden={!photo} className={cx('absolute inset-0 transition-opacity duration-200', photo ? 'opacity-100' : 'opacity-0 pointer-events-none')}><ProductThumb name={pname(product, lang)} imageUrl={product.imageUrl} model3d={product.model3d} aspectClass="h-full" /></div>}
+              {photoOnly
+                ? <TaggedPhoto name={pname(product, lang)} imageUrl={product.imageUrl} model3d={product.model3d} config={config()} />
+                : <Viewer3D modelKind={product.model3d} colorHex={color.hex} text={text} textColorHex={inkHex[ink] || '#14181F'} fontStyle={font} finish={color.finish} size={sized ? size : 'S'} logoPreset={logo} customLogoDataUrl={logoFile?.url} tagHex={hasTag ? tagColor.hex : undefined} darkBg={darkMode} showControls={false} heightClass="aspect-[4/3]" view={view} />}
+              {!photoOnly && product.imageUrl && <div aria-hidden={!photo} className={cx('absolute inset-0 transition-opacity duration-200', photo ? 'opacity-100' : 'opacity-0 pointer-events-none')}><ProductThumb name={pname(product, lang)} imageUrl={product.imageUrl} model3d={product.model3d} aspectClass="h-full" /></div>}
             </div>
-            <div className="p-3 sm:p-4 flex flex-wrap gap-2">
+            {!photoOnly && <div className="p-3 sm:p-4 flex flex-wrap gap-2">
               {([['spin', '360°'], ['front', tr('Face', 'Front')], ['back', tr('Dos', 'Back')], ['side', tr('Profil', 'Side')]] as ['spin' | 'front' | 'back' | 'side', string][]).map(([k, l]) => <Btn key={k} tone="outline" size="sm" icon={k === 'spin' ? Box : undefined} aria-pressed={!photo && view.kind === k} className={cx('!min-h-10', !photo && view.kind === k && '!border-jeemko-yellow !border-2')} onClick={() => { setPhoto(false); setView((v) => ({ kind: k, n: v.n + 1 })); }}>{l}</Btn>)}
               {product.imageUrl && <Btn tone="outline" size="sm" icon={ImageIcon} aria-pressed={photo} className={cx('!min-h-10', photo && '!border-jeemko-yellow !border-2')} onClick={() => setPhoto(true)}>{tr('Photo réelle', 'Real photo')}</Btn>}
-            </div>
+            </div>}
           </Card>
-          {mode === 'advanced' && <Card ref={modelsRef} className="p-5 sm:p-6 scroll-mt-20"><h2 className="text-sm font-bold mb-4">{tr('Choisissez votre objet', 'Choose your object')}</h2>{modelGrid('grid-cols-2 min-[26rem]:grid-cols-3 sm:grid-cols-4')}</Card>}
+          {mode === 'advanced' && <Card className="p-5 sm:p-6"><h2 className="text-sm font-bold mb-4">{tr('Choisissez votre objet', 'Choose your object')}</h2>{modelGrid('grid-cols-2 min-[26rem]:grid-cols-3 sm:grid-cols-4')}</Card>}
         </div>
 
         <div ref={panelRef} className="scroll-mt-20">
@@ -252,7 +301,7 @@ export const StudioPage: React.FC<{ params: Record<string, string>; navigate: Na
                 {stepNames.map((s, i) => <li key={s}><button type="button" aria-current={i === step ? 'step' : undefined} onClick={() => goStep(i)} className="w-full text-left"><span className={cx('block h-1.5 rounded-full', i <= step ? 'bg-jeemko-yellow' : 'bg-slate-200 dark:bg-slate-700')} /><span className={cx('block text-[0.6875rem] min-[26rem]:text-[0.8125rem] mt-1.5 tracking-tight', i === step ? 'font-extrabold' : 'font-semibold ink-2')}>{s}</span></button></li>)}
               </ol>
               <p className="text-xs font-bold ink-3 mt-6">{tr('Étape', 'Step')} {step + 1} {tr('sur', 'of')} 5</p>
-              <h2 className="font-display text-[1.375rem] font-extrabold leading-tight">{stepTitles[step]}</h2>
+              <h2 className="font-display text-[1.375rem] font-extrabold leading-tight flex flex-wrap items-center gap-x-3 gap-y-1">{stepTitles[step]}{tagged && step === 2 && free}</h2>
               {step === 0 && <p className="text-xs ink-2 mt-1">{tr('Sous chaque objet : ce que vous pouvez changer.', 'Under each object: what you can change.')}</p>}
               <div className="mt-4">
                 {step === 0 && modelGrid('grid-cols-2 min-[26rem]:grid-cols-3')}
@@ -264,21 +313,23 @@ export const StudioPage: React.FC<{ params: Record<string, string>; navigate: Na
                     <dl className="soft border line rounded-xl px-4 py-3 mb-4 space-y-1.5">
                       <Row label={tr('Modèle', 'Model')}>{pname(product, lang)}</Row>
                       <Row label={tr('Couleur', 'Color')}>{shortColor(color, lang)}</Row>
-                      <Row label={tr('Texte', 'Text')}>{shownText.trim() || tr('Sans texte', 'No text')}</Row>
-                      <Row label="Logo">{shownLogo === 'none' ? tr('Sans logo', 'No logo') : shownLogo === 'custom' ? tr('Votre logo', 'Your logo') : shownLogo === 'jeemko' ? 'Jeemko' : shownLogo === 'heart' ? tr('Cœur', 'Heart') : tr('Étoile', 'Star')}</Row>
+                      <Row label={tagged ? tr('Étiquette', 'Label') : tr('Texte', 'Text')}>{hasTag ? (text.trim() ? `« ${text.trim()} »` : tr('Avec un logo', 'With a logo')) : tagged ? tr('Sans étiquette', 'No label') : text.trim() || tr('Sans texte', 'No text')}</Row>
+                      {hasTag && <Row label={tr('Couleur de l’étiquette', 'Label color')}>{shortColor(tagColor, lang)}</Row>}
+                      {hasTag && <Row label={tr('Prix de l’étiquette', 'Label price')}>{free}</Row>}
+                      <Row label="Logo">{logo === 'none' ? tr('Sans logo', 'No logo') : logo === 'custom' ? tr('Votre logo', 'Your logo') : logo === 'jeemko' ? 'Jeemko' : logo === 'heart' ? tr('Cœur', 'Heart') : tr('Étoile', 'Star')}</Row>
                     </dl>
                     {orderBlock}
                   </>
                 )}
               </div>
-              {step < 4 && <div className="soft border line rounded-xl px-3.5 py-2.5 mt-5 flex items-center justify-between gap-3 text-sm"><span className="min-w-0"><span className="block font-bold truncate">{pname(product, lang)}</span><span className="block text-xs ink-3 truncate">{[shortColor(color, lang), shownText.trim() && `« ${shownText.trim()} »`].filter(Boolean).join(' · ')}</span></span><strong className="tabular-nums whitespace-nowrap">{formatFcfa(unit)}</strong></div>}
+              {step < 4 && <div className="soft border line rounded-xl px-3.5 py-2.5 mt-5 flex items-center justify-between gap-3 text-sm"><span className="min-w-0"><span className="block font-bold truncate">{pname(product, lang)}</span><span className="block text-xs ink-3 truncate">{[shortColor(color, lang), text.trim() && `« ${text.trim()} »`].filter(Boolean).join(' · ')}</span></span><strong className="tabular-nums whitespace-nowrap">{formatFcfa(unit)}</strong></div>}
               {step < 4 && <div className="flex gap-2.5 mt-3">{step > 0 && <Btn size="lg" tone="outline" icon={ArrowLeft} aria-label={tr('Étape précédente', 'Previous step')} onClick={() => goStep(step - 1)} />}<Btn full size="lg" tone="navy" iconRight={ArrowRight} onClick={() => goStep(step + 1)} className="!text-sm">{tr('Suivant', 'Next')} : {nextNames[step]}</Btn></div>}
             </Card>
           ) : (
             <div className="space-y-5">
               <Card className="p-5 sm:p-6"><div className="flex justify-between text-sm font-bold mb-3"><h2>{tr('Couleur de l’objet', 'Object color')}</h2><span className="text-jeemko-gold-brown dark:text-jeemko-yellow">{shortColor(color, lang)}</span></div>{colorGrid}</Card>
-              <Card className="p-5 sm:p-6"><h2 className="text-sm font-bold mb-3">{tr('Prénom ou texte', 'Name or text')}</h2>{textBlock}</Card>
-              {!colorOnly && <Card className="p-5 sm:p-6"><h2 className="text-sm font-bold mb-3">{tr('Logo ou motif', 'Logo or motif')}</h2>{logoBlock}</Card>}
+              <Card className="p-5 sm:p-6"><h2 className="text-sm font-bold mb-3 flex items-center gap-2.5">{tagged ? <>{tr('Ajouter une étiquette', 'Add a label')}{free}</> : tr('Prénom ou texte', 'Name or text')}</h2>{textBlock}</Card>
+              <Card className="p-5 sm:p-6"><h2 className="text-sm font-bold mb-3">{tagged ? tr('Un logo sur l’étiquette', 'A logo on the label') : tr('Logo ou motif', 'Logo or motif')}</h2>{logoBlock}</Card>
               <Card className="p-5 sm:p-6">{orderBlock}</Card>
             </div>
           )}
@@ -330,7 +381,9 @@ export const ReviewCreationPage: React.FC<{ navigate: Navigate }> = ({ navigate 
       <p className="ink-2 font-medium mt-1 mb-5">{tr('Voici ce que l’atelier va imprimer.', 'This is what the workshop will print.')}</p>
       <div className="grid lg:grid-cols-2 gap-5 items-start">
         <Card className="overflow-hidden">
-          <Viewer3D modelKind={c.model3d} colorHex={color.hex} text={c.config.text} textColorHex={inkC?.hex} fontStyle={c.config.fontStyle} finish={c.config.finish} size={c.config.size} logoPreset={c.config.logoPreset} customLogoDataUrl={c.config.customLogoDataUrl} darkBg={darkMode} showControls={false} heightClass="aspect-[4/3]" />
+          {c.model3d === 'stl-custom' && !c.config.stlFileName
+            ? <TaggedPhoto name={nameOf(c)} imageUrl={c.imageUrl} model3d={c.model3d} config={c.config} />
+            : <Viewer3D modelKind={c.model3d} colorHex={color.hex} text={c.config.text} textColorHex={inkC?.hex} fontStyle={c.config.fontStyle} finish={c.config.finish} size={c.config.size} logoPreset={c.config.logoPreset} customLogoDataUrl={c.config.customLogoDataUrl} tagHex={c.config.tag ? colors.find((x) => x.id === c.config.tagColorId)?.hex : undefined} darkBg={darkMode} showControls={false} heightClass="aspect-[4/3]" />}
           <div className="p-4"><p className="font-display font-extrabold text-[1.125rem]">{nameOf(c)}</p><p className="text-sm ink-2">{detailOf(c)}{product ? ` · ${dimsFor(sizeDimensions(product.dimensionsCm, c.config.size), lang === 'en')}` : ''}</p></div>
         </Card>
         <div className="space-y-4">
@@ -338,6 +391,8 @@ export const ReviewCreationPage: React.FC<{ navigate: Navigate }> = ({ navigate 
             {checks.map(([I, a, b], i) => <div key={a} className={cx('flex gap-3.5 py-3.5', i > 0 && 'border-t line')}><span className="w-10 h-10 rounded-xl bg-emerald-50 dark:bg-slate-800 ok flex items-center justify-center shrink-0"><I className="w-5 h-5" /></span><div><p className="text-sm font-bold">{a}</p><p className="text-xs ink-3">{b}</p></div></div>)}
           </Card>
           <Card className="p-5 space-y-3">
+            {c.config.tag && <Row label={tr('Étiquette', 'Label')}><Free /></Row>}
+            {hasIdea(c.config) && <div className="soft border line rounded-xl p-3.5 text-sm"><p className="font-bold flex items-center gap-2"><Lightbulb className="w-4 h-4 warn" />{tr('Idée à confirmer', 'Idea to be confirmed')}</p>{c.config.idea && <p className="ink-2 mt-1 break-words">{c.config.idea}</p>}<p className="text-xs ink-3 mt-1">{tr('L’atelier vous confirme si c’est possible, et le prix, avant de fabriquer.', 'The workshop confirms if it is possible, and the price, before making it.')}</p></div>}
             {c.quantity > 1 && <Row label={`${c.quantity} × ${nameOf(c)}`}>{formatFcfa(c.unitPrice)}</Row>}
             <Row label="Total" strong className="!text-[1.125rem]">{formatFcfa(c.unitPrice * c.quantity)}</Row>
             <Btn full size="lg" icon={Check} onClick={() => { done.current = true; addToCart(c); setPendingCreation(null); navigate('cart'); }}>{tr('Valider et ajouter au panier', 'Approve and add to cart')}</Btn>

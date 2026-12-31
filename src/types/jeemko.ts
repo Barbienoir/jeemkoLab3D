@@ -88,10 +88,10 @@ export interface CustomizationConfig {
   stlSizeBytes?: number;
   stlVolumeCm3?: number;
   stlId?: string;
-  /** Étiquette offerte : le texte et le logo vont dessus, pas sur l’objet */
+  /** Vrai : le texte et le logo vont sur une étiquette offerte, attachée à l’objet. */
   tag?: boolean;
   tagColorId?: string;
-  /** « Une autre idée ? » */
+  /** « Une autre idée ? » : demande libre, confirmée par l’atelier avant fabrication. */
   idea?: string;
   ideaPhotoUrl?: string;
   ideaPhotoName?: string;

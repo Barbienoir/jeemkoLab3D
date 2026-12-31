@@ -24,6 +24,8 @@ interface Viewer3DProps {
   size?: ProductSize;
   logoPreset?: LogoPreset;
   customLogoDataUrl?: string;
+  /** Couleur de l’étiquette. Si elle est donnée, le texte et le logo vont sur l’étiquette. */
+  tagHex?: string;
   stlBuffer?: ArrayBuffer | null;
   heightClass?: string;
   showControls?: boolean;
@@ -47,6 +49,7 @@ function createTextTexture(
   maxAnisotropy: number,
   logoPreset: LogoPreset,
   customImg: HTMLImageElement | null,
+  onTag = false,
 ): THREE.CanvasTexture | null {
   const cleanText = fontStyle === 'Manrope' ? text.trim() : text.trim().toUpperCase();
   const hasLogo = logoPreset !== 'none' || !!customImg;
@@ -66,7 +69,9 @@ function createTextTexture(
       : '"Pacifico", cursive';
 
   // Subtle shadow/depth simulating relief or engraving
-  if (reliefStyle === 'relief') {
+  if (onTag) {
+    ctx.shadowColor = 'transparent';
+  } else if (reliefStyle === 'relief') {
     ctx.shadowColor = 'rgba(0,0,0,0.45)';
     ctx.shadowBlur = 6;
     ctx.shadowOffsetX = 0;
@@ -205,7 +210,25 @@ function createTextTexture(
             : cleanText.length <= 45
               ? 54
               : 40;
-    ctx.font = `${fontStyle === 'Manrope' ? 400 : 800} ${fontSize}px ${fontFamily}`;
+    const weight = fontStyle === 'Manrope' ? 400 : 800;
+    if (onTag) {
+      // Sur une étiquette, le texte prend toute la place, sur une ou deux lignes.
+      const parts = cleanText.split(/\s+/);
+      const splits = [[cleanText], ...parts.slice(1).map((_, i) => [parts.slice(0, i + 1).join(' '), parts.slice(i + 1).join(' ')])];
+      const room = hasLogo ? canvas.width - 260 : canvas.width - 100;
+      ctx.font = `${weight} 100px ${fontFamily}`;
+      const best = splits
+        .map((l) => ({ l, s: Math.min(l.length === 1 ? 210 : 140, (room / Math.max(...l.map((t) => ctx.measureText(t).width))) * 100) }))
+        .reduce((a, b) => (b.s > a.s ? b : a));
+      ctx.font = `${weight} ${best.s}px ${fontFamily}`;
+      ctx.fillStyle = colorHex;
+      best.l.forEach((t, i) => ctx.fillText(t, textStartX, canvas.height / 2 + (i - (best.l.length - 1) / 2) * best.s * 1.08));
+      const tagTex = new THREE.CanvasTexture(canvas);
+      tagTex.colorSpace = THREE.SRGBColorSpace;
+      tagTex.anisotropy = Math.min(8, maxAnisotropy);
+      return tagTex;
+    }
+    ctx.font = `${weight} ${fontSize}px ${fontFamily}`;
     ctx.fillStyle = colorHex;
 
     // Word-wrap into up to 3 crisp lines for gift dedications
@@ -249,6 +272,50 @@ function createTextTexture(
 
 /** Pièces sombres : un peu plus claires quand l'objet lui-même est noir. */
 const accentHex = (hex: string) => (['#14181f', '#0d1520'].includes(hex.toLowerCase()) ? '#2A3342' : '#14181F');
+
+/** Étiquette imprimée, attachée devant l’objet par un cordon. */
+function hangTag(group: THREE.Group, kind: Model3DKind, hex: string, tex: THREE.CanvasTexture) {
+  const box = new THREE.Box3().setFromObject(group);
+  const h = box.max.y - box.min.y;
+  const w = 1.3;
+  const th = 0.52;
+  const cx = (box.min.x + box.max.x) / 2;
+  const y = box.min.y + Math.max(th / 2 + 0.04, h * (kind === 'phone-triangle' ? 0.2 : 0.45));
+  const z = box.max.z + 0.09;
+  const shape = new THREE.Shape();
+  const r = 0.09;
+  shape.moveTo(-w / 2 + r, -th / 2);
+  shape.lineTo(w / 2 - r, -th / 2);
+  shape.quadraticCurveTo(w / 2, -th / 2, w / 2, -th / 2 + r);
+  shape.lineTo(w / 2, th / 2 - r);
+  shape.quadraticCurveTo(w / 2, th / 2, w / 2 - r, th / 2);
+  shape.lineTo(-w / 2 + r, th / 2);
+  shape.quadraticCurveTo(-w / 2, th / 2, -w / 2, th / 2 - r);
+  shape.lineTo(-w / 2, -th / 2 + r);
+  shape.quadraticCurveTo(-w / 2, -th / 2, -w / 2 + r, -th / 2);
+  const hole = new THREE.Path();
+  hole.absarc(0, th / 2 - 0.075, 0.035, 0, Math.PI * 2, true);
+  shape.holes.push(hole);
+  const plate = new THREE.Mesh(new THREE.ExtrudeGeometry(shape, { depth: 0.05, bevelEnabled: false }), new THREE.MeshStandardMaterial({ color: new THREE.Color(hex), roughness: 0.7 }));
+  plate.position.set(cx, y, z);
+  plate.castShadow = true;
+  group.add(plate);
+  // Fin contour sombre : l’étiquette reste visible sur un objet de la même couleur.
+  const edge = new THREE.Mesh(new THREE.ShapeGeometry(shape), new THREE.MeshStandardMaterial({ color: new THREE.Color('#14181F'), roughness: 0.9, side: THREE.DoubleSide }));
+  edge.scale.set(1.025, 1.06, 1);
+  edge.position.set(cx, y, z - 0.004);
+  group.add(edge);
+  const face = new THREE.Mesh(new THREE.PlaneGeometry(w * 0.96, (w * 0.96 * 320) / 1024), new THREE.MeshStandardMaterial({ map: tex, transparent: true, roughness: 0.7 }));
+  face.position.set(cx, y - 0.05, z + 0.053);
+  group.add(face);
+  const cordMat = new THREE.MeshStandardMaterial({ color: new THREE.Color('#B08D57'), roughness: 0.9 });
+  const holeY = y + th / 2 - 0.075;
+  const top = Math.min(box.max.y - 0.02, holeY + 0.55);
+  [-1, 1].forEach((side) => {
+    const curve = new THREE.QuadraticBezierCurve3(new THREE.Vector3(cx, holeY, z + 0.06), new THREE.Vector3(cx + side * 0.1, (holeY + top) / 2, z + 0.05), new THREE.Vector3(cx + side * 0.34, top, z - 0.2));
+    group.add(new THREE.Mesh(new THREE.TubeGeometry(curve, 16, 0.014, 8), cordMat));
+  });
+}
 
 /** Transition courte, immédiate si la personne a demandé moins de mouvement. */
 function tween(ms: number, step: (k: number) => void): () => void {
@@ -770,6 +837,7 @@ export const Viewer3D: React.FC<Viewer3DProps> = ({
   size = 'S',
   logoPreset = 'none',
   customLogoDataUrl,
+  tagHex,
   stlBuffer,
   heightClass = 'h-[300px] sm:h-[360px] lg:h-[460px]',
   showControls = true,
@@ -1052,6 +1120,7 @@ export const Viewer3D: React.FC<Viewer3DProps> = ({
       renderer.capabilities.getMaxAnisotropy(),
       logoPreset,
       customLogoImg,
+      !!tagHex,
     );
 
     const meshGroup = buildCompositeModel(
@@ -1059,9 +1128,10 @@ export const Viewer3D: React.FC<Viewer3DProps> = ({
       mainMat,
       darkAccentMat,
       metalMat,
-      textTex,
+      tagHex ? null : textTex,
       stlBuffer,
     );
+    if (tagHex && textTex) hangTag(meshGroup, modelKind, tagHex, textTex);
 
     const scale = size === 'M' ? 1.12 : size === 'L' ? 1.24 : 1;
     // L'objet entier reste visible, quelle que soit sa hauteur
@@ -1080,7 +1150,7 @@ export const Viewer3D: React.FC<Viewer3DProps> = ({
     requestRenderRef.current();
     // La couleur et la finition sont suivies plus bas, sans reconstruire l'objet.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [modelKind, fontsReady, text, textColorHex, fontStyle, reliefStyle, size, logoPreset, customLogoImg, stlBuffer]);
+  }, [modelKind, fontsReady, text, textColorHex, fontStyle, reliefStyle, size, logoPreset, customLogoImg, tagHex, stlBuffer]);
 
   // La couleur glisse vers la nouvelle teinte. L'objet reste à l'écran : jamais d'image vide.
   useEffect(() => {

@@ -88,6 +88,13 @@ export interface CustomizationConfig {
   stlSizeBytes?: number;
   stlVolumeCm3?: number;
   stlId?: string;
+  /** Vrai : le texte et le logo vont sur une étiquette offerte, attachée à l’objet. */
+  tag?: boolean;
+  tagColorId?: string;
+  /** « Une autre idée ? » : demande libre, confirmée par l’atelier avant fabrication. */
+  idea?: string;
+  ideaPhotoUrl?: string;
+  ideaPhotoName?: string;
 }
 
 export interface CartItem {

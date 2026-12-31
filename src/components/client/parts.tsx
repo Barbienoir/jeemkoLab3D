@@ -37,8 +37,11 @@ export function useItemDetail() {
     [
       shortColor(colors.find((c) => c.id === it.config.colorId), lang),
       hasSizes(it.productId) || it.config.size !== 'S' ? `${tr('Taille', 'Size')} ${it.config.size as ProductSize}` : '',
-      it.config.text ? `« ${it.config.text} »` : '',
-      it.config.logoPreset !== 'none' ? 'Logo' : '',
+      it.config.tag
+        ? `${tr('Étiquette offerte', 'Free label')} : ${[it.config.text && `«\u00a0${it.config.text}\u00a0»`, it.config.logoPreset !== 'none' && 'logo', shortColor(colors.find((c) => c.id === it.config.tagColorId), lang).toLowerCase()].filter(Boolean).join(', ')}`
+        : it.config.text ? `«\u00a0${it.config.text}\u00a0»` : '',
+      !it.config.tag && it.config.logoPreset !== 'none' ? 'Logo' : '',
+      hasIdea(it.config) ? tr('Idée à confirmer', 'Idea to be confirmed') : '',
       it.config.stlFileName || '',
     ].filter(Boolean).join(' · ');
 }
@@ -90,7 +93,7 @@ export const ProductCard: React.FC<{ product: Product; navigate: Navigate; badge
             <button type="button" onClick={() => add(p)} aria-label={tr(`Ajouter ${name} au panier`, `Add ${name} to cart`)} title={tr('Ajouter au panier', 'Add to cart')} className={cx('w-10 h-10 rounded-xl inline-flex items-center justify-center border', added === p.id ? 'bg-jeemko-green border-jeemko-green text-white animate-jeemko-pop' : 'bg-jeemko-amber-light dark:bg-slate-800 border-jeemko-yellow/60 dark:border-slate-700 text-jeemko-navy dark:text-jeemko-yellow hover:bg-jeemko-yellow hover:text-jeemko-navy')}>
               <CartIcon className="w-5 h-5" variant={added === p.id ? 'added' : 'add'} />
             </button>
-            {p.customizable && (
+            {!p.isPack && (
               <button type="button" onClick={() => navigate('studio', { productId: p.id })} aria-label={`${tr('Personnaliser', 'Customize')} ${name}`} title={tr('Personnaliser', 'Customize')} className="w-10 h-10 rounded-xl inline-flex items-center justify-center bg-jeemko-navy dark:bg-jeemko-yellow text-white dark:text-jeemko-navy">
                 <Palette className="w-[1.125rem] h-[1.125rem]" />
               </button>
@@ -147,9 +150,15 @@ export const ItemLine: React.FC<{ photo?: string; title: string; sub?: string; p
 );
 export { Btn, Card };
 
+/** Objets difficiles à graver : le prénom et le logo vont sur une étiquette offerte. */
+const TAGGED = ['support-triangle', 'vase-spirale'];
+export const isTagged = (p: Product) => !p.customizable || p.maxTextLength === 0 || TAGGED.includes(p.id);
+export const TAG_TEXT_MAX = 20;
+
 /** Ce que le client peut changer sur un objet, annoncé dès le choix. */
-export const COLOR_ONLY = ['support-triangle', 'vase-spirale'];
 export const useCustomizable = () => {
   const tr = useTr();
-  return (p: Product) => (!p.customizable || p.maxTextLength === 0 || COLOR_ONLY.includes(p.id) ? tr('Couleur', 'Color') : tr('Prénom, couleur, logo', 'Name, color, logo'));
+  return (p: Product) => (isTagged(p) ? tr('Couleur, étiquette offerte', 'Color, free label') : tr('Prénom, couleur, logo', 'Name, color, logo'));
 };
+
+export const hasIdea = (c: CustomizationConfig) => !!(c.idea || c.ideaPhotoUrl);

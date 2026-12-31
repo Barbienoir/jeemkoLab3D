@@ -43,13 +43,16 @@ export const StudioPage: React.FC<{ params: Record<string, string>; navigate: Na
   const [qty, setQty] = useState(resumed?.quantity || 1);
   const [view, setView] = useState<{ kind: 'spin' | 'front' | 'back' | 'side'; n: number }>({ kind: 'front', n: 0 });
   const [photo, setPhoto] = useState(false);
+  const [engraveOnly, setEngraveOnly] = useState(false);
+  const modelsRef = useRef<HTMLDivElement>(null);
   const [listening, setListening] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
 
   const product = models.find((m) => m.id === pid) || models[0];
   const color = colors.find((c) => c.id === colorId) || colors[0];
-  const colorOnly = COLOR_ONLY.includes(product.id) || product.maxTextLength === 0;
+  const isColorOnly = (p: Product) => COLOR_ONLY.includes(p.id) || p.maxTextLength === 0;
+  const colorOnly = isColorOnly(product);
   const max = Math.max(product.maxTextLength, 3);
   const sized = hasSizes(product.id);
   const unit = priceFor(product, sized ? size : 'S');
@@ -106,9 +109,10 @@ export const StudioPage: React.FC<{ params: Record<string, string>; navigate: Na
   };
 
   /* --- blocs partagés entre Guidé et Avancé --- */
-  const modelGrid = (cols: string) => (
+  const modelGrid = (cols: string) => (<>
+    {engraveOnly && <div className="flex flex-wrap items-center justify-between gap-2 mb-3" role="status"><span className="text-sm font-bold">{tr('Objets à graver', 'Objects to engrave')}</span><Btn size="sm" tone="outline" onClick={() => setEngraveOnly(false)}>{tr('Voir tous les objets', 'See all objects')}</Btn></div>}
     <div className={cx('grid gap-3', cols)}>
-      {models.map((m) => (
+      {models.filter((m) => !engraveOnly || !isColorOnly(m)).map((m) => (
         <button key={m.id} type="button" aria-pressed={m.id === product.id} onClick={() => { setPid(m.id); setPhoto(false); }} className={cx(tile(m.id === product.id), 'text-left overflow-visible flex flex-col')}>
           {m.id === product.id && <Tick />}
           <span className="block w-full rounded-t-[0.625rem] overflow-hidden"><ProductThumb name={pname(m, lang)} imageUrl={m.imageUrl} model3d={m.model3d} aspectClass="aspect-[8/5]" /></span>
@@ -116,11 +120,11 @@ export const StudioPage: React.FC<{ params: Record<string, string>; navigate: Na
         </button>
       ))}
     </div>
-  );
+  </>);
   const colorGrid = (
     <div className="grid grid-cols-5 gap-2">
       {(mode === 'guided' ? colorList.filter((c) => c.id !== 'gold') : colorList).map((c) => (
-        <button key={c.id} type="button" aria-pressed={c.id === colorId} onClick={() => setColorId(c.id)} className={cx(tile(c.id === colorId), 'soft py-2.5 px-0.5 flex flex-col items-center gap-1.5')}>
+        <button key={c.id} type="button" aria-pressed={c.id === colorId} onClick={() => { setColorId(c.id); setPhoto(false); }} className={cx(tile(c.id === colorId), 'soft py-2.5 px-0.5 flex flex-col items-center gap-1.5')}>
           {c.id === colorId && <Tick />}
           <span className="w-9 h-9 rounded-full border border-black/10 dark:border-white/20" style={{ backgroundColor: c.hex }} />
           <span className="text-[0.6875rem] min-[26rem]:text-[0.8125rem] font-bold leading-none">{shortColor(c, lang)}</span>
@@ -128,7 +132,17 @@ export const StudioPage: React.FC<{ params: Record<string, string>; navigate: Na
       ))}
     </div>
   );
-  const onlyColorNote = <p className="soft border line rounded-xl p-3.5 text-sm ink-2 font-medium">{tr('Cet objet se choisit par sa couleur. Pour graver un prénom ou un logo, prenez le support de téléphone ou un porte-clés à l’étape 1.', 'This object is chosen by color. To engrave a name or logo, pick the phone stand or a keychain in step 1.')}</p>;
+  const showEngravable = () => {
+    setEngraveOnly(true);
+    if (mode === 'guided') goStep(0);
+    else window.setTimeout(() => modelsRef.current?.scrollIntoView({ block: 'start' }), 30);
+  };
+  const onlyColorNote = (
+    <div className="rounded-xl border border-jeemko-yellow/60 bg-jeemko-amber-light dark:bg-slate-800 p-4">
+      <p className="text-sm font-medium flex gap-2.5"><Palette className="w-5 h-5 warn shrink-0" /><span>{tr('Désolé, cet objet se personnalise seulement par la couleur. Envie d’un prénom ou d’un logo ?', 'Sorry, only the color of this object can be changed. Would you like a name or a logo?')}</span></p>
+      <Btn full className="mt-3" iconRight={ArrowRight} onClick={showEngravable}>{tr('Voir les objets à graver', 'See objects to engrave')}</Btn>
+    </div>
+  );
   const textBlock = colorOnly ? onlyColorNote : (
     <div className="space-y-4">
       <div>
@@ -219,17 +233,16 @@ export const StudioPage: React.FC<{ params: Record<string, string>; navigate: Na
       <div className="grid lg:grid-cols-[1.42fr_1fr] gap-5 lg:gap-6 items-start">
         <div className={cx('space-y-6', mode === 'guided' && 'lg:sticky lg:top-20')}>
           <Card className="overflow-hidden">
-            {photo && product.imageUrl ? (
-              <ProductThumb name={pname(product, lang)} imageUrl={product.imageUrl} model3d={product.model3d} />
-            ) : (
+            <div className="relative">
               <Viewer3D modelKind={product.model3d} colorHex={color.hex} text={shownText} textColorHex={inkHex[ink] || '#14181F'} fontStyle={font} finish={color.finish} size={sized ? size : 'S'} logoPreset={shownLogo} customLogoDataUrl={logoFile?.url} darkBg={darkMode} showControls={false} heightClass="aspect-[4/3]" view={view} />
-            )}
+              {product.imageUrl && <div aria-hidden={!photo} className={cx('absolute inset-0 transition-opacity duration-200', photo ? 'opacity-100' : 'opacity-0 pointer-events-none')}><ProductThumb name={pname(product, lang)} imageUrl={product.imageUrl} model3d={product.model3d} aspectClass="h-full" /></div>}
+            </div>
             <div className="p-3 sm:p-4 flex flex-wrap gap-2">
               {([['spin', '360°'], ['front', tr('Face', 'Front')], ['back', tr('Dos', 'Back')], ['side', tr('Profil', 'Side')]] as ['spin' | 'front' | 'back' | 'side', string][]).map(([k, l]) => <Btn key={k} tone="outline" size="sm" icon={k === 'spin' ? Box : undefined} aria-pressed={!photo && view.kind === k} className={cx('!min-h-10', !photo && view.kind === k && '!border-jeemko-yellow !border-2')} onClick={() => { setPhoto(false); setView((v) => ({ kind: k, n: v.n + 1 })); }}>{l}</Btn>)}
               {product.imageUrl && <Btn tone="outline" size="sm" icon={ImageIcon} aria-pressed={photo} className={cx('!min-h-10', photo && '!border-jeemko-yellow !border-2')} onClick={() => setPhoto(true)}>{tr('Photo réelle', 'Real photo')}</Btn>}
             </div>
           </Card>
-          {mode === 'advanced' && <Card className="p-5 sm:p-6"><h2 className="text-sm font-bold mb-4">{tr('Choisissez votre objet', 'Choose your object')}</h2>{modelGrid('grid-cols-2 min-[26rem]:grid-cols-3 sm:grid-cols-4')}</Card>}
+          {mode === 'advanced' && <Card ref={modelsRef} className="p-5 sm:p-6 scroll-mt-20"><h2 className="text-sm font-bold mb-4">{tr('Choisissez votre objet', 'Choose your object')}</h2>{modelGrid('grid-cols-2 min-[26rem]:grid-cols-3 sm:grid-cols-4')}</Card>}
         </div>
 
         <div ref={panelRef} className="scroll-mt-20">

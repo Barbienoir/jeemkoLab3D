@@ -10,7 +10,7 @@ npm run dev      # http://localhost:5173
 npm run build    # vérifie les types puis crée dist/
 ```
 
-Chaque envoi sur `main` publie le site avec GitHub Pages (`.github/workflows/deploy.yml`).
+Chaque envoi sur la branche par défaut publie le site avec GitHub Pages (`.github/workflows/deploy.yml`).
 
 ## Ce qui est simulé
 

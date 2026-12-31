@@ -40,8 +40,8 @@ const GALLERY_ROW_B = [
   'photos/flexi-squelette-serpent.webp',
 ];
 
-const TOTAL_DURATION_MS = 14000;
-const SCENE_BOUNDS_MS = [0, 3000, 7000, 11000, 14000] as const;
+const TOTAL_DURATION_MS = 7000;
+const SCENE_BOUNDS_MS = [0, 1500, 3500, 5500, 7000] as const;
 
 const PLA_SHOWCASE = [
   { name: 'AMINATA', label: 'Ambre PLA', hex: '#F8BE3D', textHex: '#0E1621' },
@@ -120,7 +120,7 @@ export const IntroAnimation: React.FC<IntroAnimationProps> = ({
       stopMusic(240);
       return;
     }
-    const elapsedSec = Math.min(13, elapsedMs / 1000);
+    const elapsedSec = Math.min(6.5, elapsedMs / 1000);
     const ok = await playerRef.current.start(elapsedSec);
     if (ok) {
       setSoundOn(true);
@@ -151,7 +151,7 @@ export const IntroAnimation: React.FC<IntroAnimationProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Master 14-second timeline (or quick 1.8s static welcome if reduced motion is active)
+  // Master 7-second timeline (or quick 1.8s static welcome if reduced motion is active)
   useEffect(() => {
     if (leaving) return;
     startTimeRef.current = Date.now();
@@ -175,16 +175,16 @@ export const IntroAnimation: React.FC<IntroAnimationProps> = ({
     return () => window.clearInterval(interval);
   }, [handleClose, leaving, prefersReducedMotion]);
 
-  // Cycle filament color + personalized name smoothly during Scene 3 (7s–11s)
+  // Cycle filament color + personalized name smoothly during Scene 3 (3,5 s à 5,5 s)
   useEffect(() => {
     if (scene !== 3 || prefersReducedMotion) return;
     const localMs = elapsedMs - SCENE_BOUNDS_MS[2];
-    const nextStep = Math.min(PLA_SHOWCASE.length - 1, Math.floor(localMs / 950));
+    const nextStep = Math.min(PLA_SHOWCASE.length - 1, Math.floor(localMs / 480));
     if (nextStep !== colorStep) setColorStep(nextStep);
   }, [scene, elapsedMs, colorStep, prefersReducedMotion]);
 
   const activeSwatch = PLA_SHOWCASE[colorStep];
-  const scene4SubPhase = elapsedMs >= 12500 ? 2 : 1;
+  const scene4SubPhase = elapsedMs >= 6250 ? 2 : 1;
 
   const sceneProgress = (idx: number) => {
     const start = SCENE_BOUNDS_MS[idx];
@@ -224,7 +224,7 @@ export const IntroAnimation: React.FC<IntroAnimationProps> = ({
       aria-modal="true"
       aria-label="Introduction Jeemko Lab"
       className={`fixed inset-0 z-[100] bg-jeemko-navy text-white overflow-hidden select-none flex flex-col justify-between transition-all ease-[cubic-bezier(0.16,1,0.3,1)] ${
-        prefersReducedMotion ? 'duration-150' : 'duration-[600ms]'
+        prefersReducedMotion ? 'duration-150' : 'duration-300'
       } ${leaving ? 'opacity-0 scale-[1.025] pointer-events-none' : 'opacity-100 scale-100'}`}
     >
       {/* Subtle architectural background depth, brand motif & real-prints parallax filmstrip */}

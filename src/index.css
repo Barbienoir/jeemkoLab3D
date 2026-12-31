@@ -443,15 +443,15 @@
 }
 
 .animate-jeemko-intro-gantry-y {
-  animation: jeemko-intro-gantry-y 3.4s linear forwards;
+  animation: jeemko-intro-gantry-y 1.7s linear forwards;
 }
 
 .animate-jeemko-intro-layer-reveal {
-  animation: jeemko-intro-layer-reveal 3.4s linear forwards;
+  animation: jeemko-intro-layer-reveal 1.7s linear forwards;
 }
 
 .animate-jeemko-intro-cam-zoom {
-  animation: jeemko-intro-cam-zoom 4s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  animation: jeemko-intro-cam-zoom 2s cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
 .animate-jeemko-intro-scene {

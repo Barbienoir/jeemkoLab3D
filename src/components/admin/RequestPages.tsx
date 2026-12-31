@@ -38,6 +38,7 @@ export const QuotePage: React.FC<{ code: string; navigate: NavigateAdmin }> = ({
   const [manual, setManual] = useState(q?.manualPrice && q.quotedPrice ? String(q.quotedPrice) : '');
   const [lead, setLead] = useState(q?.quotedLeadTime || tr('3 à 5 jours', '3 to 5 days'));
   const [dlg, setDlg] = useState<'sent' | 'refuse' | null>(null);
+  const [busy, setBusy] = useState(false);
   if (!q) return <StateCard icon={SearchX} title={tr('Demande introuvable', 'Request not found')} text={tr('Vérifiez le code de la demande.', 'Check the request code.')}><Btn full size="lg" onClick={() => navigate('quotes')}>{tr('Retour aux demandes', 'Back to requests')}</Btn></StateCard>;
   const num = (s: string) => Math.max(0, parseFloat(s.replace(',', '.')) || 0);
   const estimate = computeQuoteEstimate(num(g), num(h), settings.pricing);
@@ -69,12 +70,12 @@ export const QuotePage: React.FC<{ code: string; navigate: NavigateAdmin }> = ({
             <Field label={tr('Prix final manuel (optionnel)', 'Manual final price (optional)')}><Input inputMode="numeric" value={manual} onChange={(e) => setManual(e.target.value)} placeholder={String(estimate)} /></Field>
             <Field label={tr('Délai annoncé', 'Lead time')}><Input value={lead} onChange={(e) => setLead(e.target.value)} /></Field>
             <Btn full size="lg" className="!text-sm" disabled={!lead.trim()} onClick={() => { sendQuoteProposal(q.code, { quotedPrice: price, quotedLeadTime: lead.trim(), manualPrice: !!num(manual) }); setDlg('sent'); }}>{q.status === 'quoted' ? tr('Renvoyer le devis', 'Resend the quote') : tr('Envoyer le devis', 'Send the quote')} ({formatFcfa(price)})</Btn>
-            {q.status === 'quoted' && <Btn full tone="outline" onClick={() => { const o = acceptQuote(q.code, { deliveryZoneId: q.deliveryZoneId || settings.deliveryZones[0].id, deliveryAddress: q.deliveryAddress || '', acceptedBy: 'atelier' }); if (o) navigate('order-detail', o.code); }}>{tr('Accepté par WhatsApp : créer la commande', 'Accepted on WhatsApp: create the order')}</Btn>}
+            {q.status === 'quoted' && <Btn full tone="outline" busy={busy} onClick={async () => { if (busy) return; setBusy(true); const o = await acceptQuote(q.code, { deliveryZoneId: q.deliveryZoneId || settings.deliveryZones[0].id, deliveryAddress: q.deliveryAddress || '', acceptedBy: 'atelier' }); setBusy(false); if (o) navigate('order-detail', o.code); }}>{tr('Accepté par WhatsApp : créer la commande', 'Accepted on WhatsApp: create the order')}</Btn>}
             <Btn full tone="outline" onClick={() => setDlg('refuse')}>{tr('Marquer refusé', 'Mark as declined')}</Btn>
           </div>
         </Section>}
       </div>
-      <Dialog open={dlg === 'sent'} onClose={() => setDlg(null)} icon={CircleCheck} title={tr('Devis envoyé', 'Quote sent')} text={tr(`${q.customerName} le voit dans son suivi. Prévenez aussi par WhatsApp.`, `${q.customerName} can see it in tracking. Let them know on WhatsApp too.`)}><Btn full tone="whatsapp" icon={MessageCircle} href={buildWhatsappUrl(q.customerPhone, wa)}>{tr('Envoyer sur WhatsApp', 'Send on WhatsApp')}</Btn><Btn full tone="outline" onClick={() => navigate('quotes')}>{tr('Retour aux demandes', 'Back to requests')}</Btn></Dialog>
+      <Dialog open={dlg === 'sent'} onClose={() => setDlg(null)} icon={CircleCheck} title={tr('Devis prêt', 'Quote ready')} text={tr(`Envoyez-le à ${q.customerName} par WhatsApp.`, `Send it to ${q.customerName} on WhatsApp.`)}><Btn full tone="whatsapp" icon={MessageCircle} href={buildWhatsappUrl(q.customerPhone, wa)}>{tr('Envoyer sur WhatsApp', 'Send on WhatsApp')}</Btn><Btn full tone="outline" onClick={() => navigate('quotes')}>{tr('Retour aux demandes', 'Back to requests')}</Btn></Dialog>
       <Dialog open={dlg === 'refuse'} onClose={() => setDlg(null)} icon={CircleX} danger title={tr('Marquer ce devis refusé ?', 'Mark this quote as declined?')} text={tr('Cette action ne peut pas être annulée.', 'This cannot be undone.')}><Btn full tone="danger" onClick={() => { refuseQuote(q.code, 'atelier'); setDlg(null); }}>{tr('Marquer refusé', 'Mark as declined')}</Btn><Btn full tone="outline" onClick={() => setDlg(null)}>{tr('Annuler', 'Cancel')}</Btn></Dialog>
     </Wrap>
   );

@@ -162,3 +162,6 @@ export function buildWhatsappUrl(phone: string, text: string): string {
   const clean = `221${normalizePhone(phone)}`;
   return `https://wa.me/${clean}?text=${encodeURIComponent(text)}`;
 }
+
+/** Lien de suivi personnel : la clé secrète suffit pour ouvrir la commande, sur n’importe quel appareil. */
+export const trackingUrl = (o: { code: string; trackingToken: string }) => `${window.location.origin}${window.location.pathname}#/suivi/${o.code}?cle=${o.trackingToken}`;

@@ -288,8 +288,6 @@ export interface WorkshopSettings {
     buildPlate: string;
   };
   pilotTarget: number;
-  adminLogin: string;
-  adminPassword: string;
 }
 
 export type ClientView =

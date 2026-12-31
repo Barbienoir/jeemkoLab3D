@@ -1,9 +1,9 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { ArrowLeft, Bell, Box, ClipboardList, ExternalLink, FileBox, FileText, Globe, Grid3x3, Layers, LayoutDashboard, LoaderCircle, LogOut, Menu, MessageSquareHeart, Moon, Package, Settings, Sun, Truck, Users } from 'lucide-react';
+import React, { useState } from 'react';
+import { ArrowLeft, Bell, Box, ClipboardList, ExternalLink, FileBox, FileText, Globe, Grid3x3, Layers, LayoutDashboard, LoaderCircle, LogOut, Menu, MessageSquareHeart, Moon, Package, Settings, Sun, Truck, Users, WifiOff } from 'lucide-react';
 import { useStore } from '../../context/StoreContext';
 import type { AdminView, ClientView, NavigateAdmin } from '../../types/jeemko';
 import { BrandMark, JeemkoTagSymbol } from '../shared/BrandMark';
-import { Btn, Card, cx, Dialog, Field, Input, useTr } from '../shared/ui';
+import { Btn, Card, cx, Dialog, Field, Input, StateCard, useTr } from '../shared/ui';
 import { useCounts } from './lib';
 import { BoardOrListPage, DashboardPage, OrderPage } from './OrderPages';
 import { DeliveriesPage, DeliveryPage, QuotePage, QuotesPage } from './RequestPages';
@@ -18,16 +18,31 @@ const PARENT: Partial<Record<AdminView, AdminView>> = {
 };
 
 /* ---------------------------------------------------------------- A01, A01b */
+const Opening: React.FC = () => {
+  const tr = useTr();
+  return <div className="min-h-screen bg-jeemko-navy text-white flex flex-col items-center justify-center text-center px-6" role="status"><LoaderCircle className="w-14 h-14 animate-spin text-jeemko-yellow" /><h1 className="font-display text-[1.75rem] font-extrabold mt-5">{tr('Ouverture de l’atelier…', 'Opening the workshop…')}</h1><p className="text-[#DBE5F0] mt-1.5">{tr('Nous préparons le tableau de bord.', 'Getting the dashboard ready.')}</p></div>;
+};
 const Login: React.FC<{ goPublic: () => void }> = ({ goPublic }) => {
-  const { signInAdmin, settings, darkMode, setDarkMode, lang, setLang } = useStore();
+  const { signInAdmin, darkMode, setDarkMode, lang, setLang } = useStore();
   const tr = useTr();
   const [u, setU] = useState('');
   const [p, setP] = useState('');
   const [err, setErr] = useState('');
   const [wait, setWait] = useState(false);
-  const timer = useRef(0);
-  useEffect(() => () => window.clearTimeout(timer.current), []);
-  if (wait) return <div className="min-h-screen bg-jeemko-navy text-white flex flex-col items-center justify-center text-center px-6" role="status"><LoaderCircle className="w-14 h-14 animate-spin text-jeemko-yellow" /><h1 className="font-display text-[1.75rem] font-extrabold mt-5">{tr('Ouverture de l’atelier…', 'Opening the workshop…')}</h1><p className="text-[#DBE5F0] mt-1.5">{tr('Nous préparons le tableau de bord.', 'Getting the dashboard ready.')}</p></div>;
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (wait) return;
+    if (!u.trim() || !p) return setErr(tr('Écrivez votre e-mail et votre mot de passe.', 'Enter your email and password.'));
+    setWait(true);
+    try {
+      const r = await signInAdmin(u.trim(), p);
+      if (r === 'ok') return;
+      setErr(r === 'refus' ? tr('E-mail ou mot de passe incorrect.', 'Wrong email or password.') : tr('Ce compte n’a pas accès à l’atelier.', 'This account has no access to the workshop.'));
+    } catch {
+      setErr(tr('Connexion impossible. Vérifiez votre réseau, puis réessayez.', 'Cannot connect. Check your network, then try again.'));
+    }
+    setWait(false);
+  };
   return (
     <div className="min-h-screen bg-jeemko-navy flex flex-col items-center justify-center px-4 py-10">
       <div className="absolute top-4 right-4 flex gap-2"><button type="button" onClick={() => setLang(lang === 'fr' ? 'en' : 'fr')} aria-label={tr('Passer en anglais', 'Passer en français')} className="h-10 px-3 rounded-lg border border-white/25 text-white text-xs font-bold inline-flex items-center gap-1.5"><Globe className="w-4 h-4" />{lang.toUpperCase()}</button><button type="button" onClick={() => setDarkMode(!darkMode)} aria-label={darkMode ? tr('Mode clair', 'Light mode') : tr('Mode sombre', 'Dark mode')} className="h-10 w-10 rounded-lg border border-white/25 text-white inline-flex items-center justify-center">{darkMode ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}</button></div>
@@ -35,10 +50,10 @@ const Login: React.FC<{ goPublic: () => void }> = ({ goPublic }) => {
       <p className="text-sm text-[#DBE5F0] text-center mt-3 max-w-xs">{tr('Pilotage des commandes, devis, filaments et livraisons.', 'Manage orders, quotes, filaments and deliveries.')}</p>
       <Card className="w-full max-w-[25rem] p-6 mt-6">
         <h1 className="font-display text-[1.375rem] font-extrabold mb-4">{tr('Connexion atelier', 'Workshop sign-in')}</h1>
-        <form noValidate className="space-y-4" onSubmit={(e) => { e.preventDefault(); if (u.trim() !== settings.adminLogin || p !== settings.adminPassword) return setErr(tr('Identifiant ou mot de passe incorrect.', 'Wrong username or password.')); setWait(true); timer.current = window.setTimeout(() => signInAdmin(u, p), 900); }}>
-          <Field label={tr('Identifiant', 'Username')}><Input autoComplete="username" autoCapitalize="none" value={u} onChange={(e) => { setU(e.target.value); setErr(''); }} /></Field>
+        <form noValidate className="space-y-4" onSubmit={(e) => void submit(e)}>
+          <Field label="E-mail"><Input type="email" autoComplete="username" autoCapitalize="none" value={u} onChange={(e) => { setU(e.target.value); setErr(''); }} /></Field>
           <Field label={tr('Mot de passe', 'Password')} error={err}><Input type="password" autoComplete="current-password" value={p} onChange={(e) => { setP(e.target.value); setErr(''); }} /></Field>
-          <Btn type="submit" full size="lg">{tr('Se connecter', 'Sign in')}</Btn>
+          <Btn type="submit" full size="lg" busy={wait}>{tr('Se connecter', 'Sign in')}</Btn>
           <Btn full size="lg" tone="outline" icon={ArrowLeft} onClick={goPublic}>{tr('Retour au site public', 'Back to the public site')}</Btn>
         </form>
       </Card>
@@ -48,11 +63,13 @@ const Login: React.FC<{ goPublic: () => void }> = ({ goPublic }) => {
 
 /* ---------------------------------------------------------------- Coquille */
 const AdminApp: React.FC<Props> = ({ view, id, navigate, goPublic }) => {
-  const { adminAuthenticated, signOutAdmin, darkMode, setDarkMode, lang, setLang } = useStore();
+  const { adminSession, adminReady, adminOffline, reloadOrders, signOutAdmin, darkMode, setDarkMode, lang, setLang } = useStore();
   const tr = useTr();
   const n = useCounts();
   const [ask, setAsk] = useState(false);
-  if (!adminAuthenticated) return <Login goPublic={() => goPublic()} />;
+  if (adminSession === false) return <Login goPublic={() => goPublic()} />;
+  if (!adminReady && adminOffline) return <StateCard icon={WifiOff} title={tr('Commandes inaccessibles', 'Orders unavailable')} text={tr('Vérifiez votre connexion, puis réessayez.', 'Check your connection, then try again.')}><Btn full size="lg" onClick={reloadOrders}>{tr('Réessayer', 'Try again')}</Btn><Btn full size="lg" tone="outline" onClick={signOutAdmin}>{tr('Se déconnecter', 'Sign out')}</Btn></StateCard>;
+  if (!adminReady) return <Opening />;
 
   const active = PARENT[view] || view;
   const groups: [string, [AdminView, string, React.ElementType, number?][]][] = [
@@ -122,13 +139,13 @@ const AdminApp: React.FC<Props> = ({ view, id, navigate, goPublic }) => {
         <button type="button" onClick={() => navigate('menu')} aria-label={tr('Ouvrir le menu', 'Open menu')} className={cx(top, 'w-9 lg:hidden')}><Menu className="w-5 h-5" /></button>
       </header>
 
-      <main className="pb-24 lg:pb-8"><div key={`${view}-${id}`} className="animate-jeemko-page">{page()}</div></main>
+      <main className="pb-24 lg:pb-8">{adminOffline && <p role="status" className="m-4 sm:mx-6 mb-0 rounded-xl border border-jeemko-red/40 bg-red-50 dark:bg-red-950/40 accent text-sm font-bold px-4 py-3">{tr('Connexion perdue : les nouvelles commandes n’arrivent plus. Nouvel essai automatique.', 'Connection lost: new orders are not coming in. Retrying automatically.')}</p>}<div key={`${view}-${id}`} className="animate-jeemko-page">{page()}</div></main>
 
       <nav className="no-print lg:hidden fixed bottom-0 inset-x-0 z-30 bg-jeemko-navy text-white grid grid-cols-5 px-1 pb-[env(safe-area-inset-bottom)] border-t border-white/10" aria-label={tr('Navigation de l’atelier', 'Workshop navigation')}>
         {([['dashboard', tr('Tableau', 'Board'), LayoutDashboard, 0], ['orders', tr('Commandes', 'Orders'), ClipboardList, n.orders], ['quotes', tr('Demandes', 'Requests'), FileText, n.quotes], ['catalog', tr('Catalogue', 'Catalog'), Grid3x3, 0], ['settings', tr('Réglages', 'Settings'), Settings, 0]] as [AdminView, string, React.ElementType, number][]).map(([v, l, I, x]) => <button key={v} type="button" onClick={() => navigate(v)} aria-current={active === v ? 'page' : undefined} className={cx('h-16 flex flex-col items-center justify-center gap-1 text-[0.75rem] font-semibold', active === v ? 'text-jeemko-yellow' : 'text-[#DBE5F0]')}><span className="relative"><I className="w-[1.375rem] h-[1.375rem]" />{x > 0 && <span className="absolute -top-1.5 -right-2.5 min-w-[1.0625rem] h-[1.0625rem] px-1 rounded-full bg-jeemko-red text-white text-[0.6875rem] font-bold flex items-center justify-center">{x}</span>}</span>{l}</button>)}
       </nav>
 
-      <Dialog open={ask} onClose={() => setAsk(false)} icon={LogOut} title={tr('Se déconnecter ?', 'Sign out?')} text={tr('Vos commandes et créations restent enregistrées.', 'Orders and creations stay saved.')}><Btn full onClick={() => { setAsk(false); signOutAdmin(); }}>{tr('Se déconnecter', 'Sign out')}</Btn><Btn full tone="outline" onClick={() => setAsk(false)}>{tr('Rester connecté', 'Stay signed in')}</Btn></Dialog>
+      <Dialog open={ask} onClose={() => setAsk(false)} icon={LogOut} title={tr('Se déconnecter ?', 'Sign out?')} text={tr('Les commandes restent enregistrées sur le serveur.', 'Orders stay saved on the server.')}><Btn full onClick={() => { setAsk(false); signOutAdmin(); }}>{tr('Se déconnecter', 'Sign out')}</Btn><Btn full tone="outline" onClick={() => setAsk(false)}>{tr('Rester connecté', 'Stay signed in')}</Btn></Dialog>
     </div>
   );
 };

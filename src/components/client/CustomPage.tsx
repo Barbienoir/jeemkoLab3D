@@ -2,7 +2,7 @@ import React, { useRef, useState } from 'react';
 import { ArrowRight, Box, Camera, CircleCheck, FileWarning, FileX, Lightbulb, LoaderCircle, RefreshCw, Upload } from 'lucide-react';
 import { useStore } from '../../context/StoreContext';
 import type { Navigate, QuoteType, UniverseId } from '../../types/jeemko';
-import { formatFcfa, normalizePhone } from '../../utils/format';
+import { buildWhatsappUrl, formatFcfa, normalizePhone } from '../../utils/format';
 import type { StlAnalysisResult } from '../studio/stlParser';
 import { Btn, Card, cx, Field, Input, Select, StateCard, Textarea, useTr } from '../shared/ui';
 import { Eyebrow, shortColor } from './parts';
@@ -125,9 +125,15 @@ export const CustomPage: React.FC<{ params: Record<string, string>; navigate: Na
 
   if (sent) {
     return (
-      <StateCard icon={CircleCheck} tone="ok" title={tr('Votre demande est envoyée', 'Your request is sent')} text={tr('L’atelier confirme le prix final sous 24 h.', 'The workshop confirms the final price within 24 h.')}>
+      <StateCard icon={CircleCheck} tone="ok" title={tr('Votre demande est prête', 'Your request is ready')} text={tr('Envoyez-la à l’atelier sur WhatsApp. Il confirme le prix final sous 24 h.', 'Send it to the workshop on WhatsApp. The final price is confirmed within 24 h.')}>
         <p className="text-sm font-bold accent">{sent}</p>
-        <Btn full size="lg" onClick={() => navigate('quote-detail', { code: sent })}>{tr('Voir ma demande', 'See my request')}</Btn>
+        {(photo || stl) && tab !== 'idea' && <p className="text-sm font-semibold">{tr('Pensez à joindre votre fichier dans la conversation.', 'Remember to attach your file in the chat.')}</p>}
+        <Btn full size="lg" tone="whatsapp" href={buildWhatsappUrl(settings.whatsappPhone, [
+          `Bonjour Jeemko Lab, voici ma demande ${sent}.`, title.trim(), details.trim(), `Quantité : ${quantity}`, `Couleur : ${color.name}`,
+          b2b && org.trim() ? `Organisation : ${org.trim()}` : '', wish.trim() ? `Délai ou budget : ${wish.trim()}` : '',
+          tab === 'stl' && stl ? `Fichier 3D : ${stl.name} (${stl.r.dimensionsLabel})` : tab === 'photo' && photo ? `Photo : ${photo.name}` : '', `${name.trim()} · ${phone.trim()}`,
+        ].filter(Boolean).join('\n'))}>{tr('Envoyer sur WhatsApp', 'Send on WhatsApp')}</Btn>
+        <Btn full size="lg" tone="outline" onClick={() => navigate('quote-detail', { code: sent })}>{tr('Voir ma demande', 'See my request')}</Btn>
         <Btn full size="lg" tone="outline" onClick={() => navigate('home')}>{tr('Retour à l’accueil', 'Back to home')}</Btn>
       </StateCard>
     );

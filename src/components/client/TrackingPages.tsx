@@ -3,11 +3,12 @@ import { Check, CircleCheck, CircleX, Clock, FileText, ListChecks, MapPin, Messa
 import { useStore } from '../../context/StoreContext';
 import { trData } from '../../i18n/dynamic';
 import type { Navigate, Order, QuoteRequest } from '../../types/jeemko';
-import { buildWhatsappUrl, computeDeposit, deliveryStatusLabel, formatFcfa, normalizePhone, orderStatusLabel, paymentMethodLabel, paymentStatusLabel, productionStatusLabel, quoteStatusLabel } from '../../utils/format';
+import { buildWhatsappUrl, computeDeposit, deliveryStatusLabel, formatFcfa, normalizePhone, orderStatusLabel, paymentMethodLabel, paymentStatusLabel, productionStatusLabel, quoteStatusLabel, trackingUrl } from '../../utils/format';
 import { QrCodeSvg } from '../shared/QrCodeSvg';
 import { BackBtn, Badge, Btn, Card, cx, Dialog, Field, Info, Input, Row, Section, StateCard, Textarea, useTr } from '../shared/ui';
 import { Eyebrow, ItemLine, toCartItem, useItemDetail, useItemName } from './parts';
-import { PaidRow, Radio, trackingUrl, zoneLabel } from './CheckoutPages';
+import { PaidRow, Radio, zoneLabel } from './CheckoutPages';
+import { MissingOrder } from './MissingOrder';
 import { NotFoundPage } from './InfoPages';
 
 type StepKey = keyof Order['timelineDates'];
@@ -53,35 +54,43 @@ function useReorder(navigate: Navigate) {
 }
 
 /* ---------------------------------------------------------------- C16, E09 */
-export const TrackSearchPage: React.FC<{ navigate: Navigate }> = ({ navigate }) => {
-  const { orders, quotes, settings } = useStore();
+export const TrackSearchPage: React.FC<{ navigate: Navigate; initialCode?: string }> = ({ navigate, initialCode = '' }) => {
+  const { quotes, settings, findOrder } = useStore();
   const tr = useTr();
   const [phone, setPhone] = useState('');
-  const [code, setCode] = useState('');
+  const [code, setCode] = useState(initialCode);
+  const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<Record<string, string>>({});
   const [none, setNone] = useState(false);
-  const submit = (e: React.FormEvent) => {
+  const submit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (busy) return;
     const x: Record<string, string> = {};
     if (normalizePhone(phone).length !== 9) x.phone = tr('Le numéro doit avoir 9 chiffres.', 'The number must have 9 digits.');
     if (!code.trim()) x.code = tr('Le code est écrit sur votre reçu.', 'The code is on your receipt.');
     setErr(x);
     if (Object.keys(x).length) return;
-    const c = code.trim().toUpperCase().replace(/\s+/g, '').replace(/^(\d+)$/, 'JKL-$1');
-    const same = (p: string) => normalizePhone(p) === normalizePhone(phone);
-    if (orders.some((o) => o.code === c && same(o.customerPhone))) navigate('track-detail', { code: c });
-    else if (quotes.some((q) => q.code === c && same(q.customerPhone))) navigate('quote-detail', { code: c });
-    else setNone(true);
+    const c = code.trim().toUpperCase().replace(/\s+/g, '').replace(/^(JKL|DEV)-?/, '$1-').replace(/^(?!JKL-|DEV-)/, 'JKL-');
+    if (quotes.some((q) => q.code === c && normalizePhone(q.customerPhone) === normalizePhone(phone))) return navigate('quote-detail', { code: c });
+    setBusy(true);
+    try {
+      const r = await findOrder(phone, c);
+      if (r === 'trouvee') navigate('track-detail', { code: c });
+      else if (r === 'bloquee') setErr({ form: tr('Trop d’essais avec ce numéro. Réessayez dans une heure ou écrivez à l’atelier.', 'Too many tries with this number. Try again in an hour or write to the workshop.') });
+      else setNone(true);
+    } catch {
+      setErr({ form: tr('Connexion impossible. Vérifiez votre réseau, puis réessayez.', 'Cannot connect. Check your network, then try again.') });
+    }
+    setBusy(false);
   };
   if (none) {
     return (
-      <StateCard icon={SearchX} tone="warn" title={tr('Aucune commande à ce numéro', 'No order for this number')} text={tr('Vérifiez le numéro donné lors de la commande.', 'Check the number given with the order.')}>
-        <Btn full size="lg" onClick={() => setNone(false)}>{tr('Changer de numéro', 'Change number')}</Btn>
+      <StateCard icon={SearchX} tone="warn" title={tr('Aucune commande trouvée', 'No order found')} text={tr('Vérifiez le code et le numéro donné lors de la commande.', 'Check the code and the number given with the order.')}>
+        <Btn full size="lg" onClick={() => setNone(false)}>{tr('Corriger ma recherche', 'Fix my search')}</Btn>
         <Btn full size="lg" tone="outline" href={buildWhatsappUrl(settings.whatsappPhone, tr(`Bonjour, je ne retrouve pas ma commande ${code}.`, `Hello, I cannot find my order ${code}.`))}>{tr('Contacter l’atelier', 'Contact the workshop')}</Btn>
       </StateCard>
     );
   }
-  const demos: [string, string][] = [['JKL-1047', tr('en fabrication', 'being made')], ['DEV-003', tr('devis à accepter', 'quote to accept')], ['JKL-1043', tr('prête', 'ready')], ['JKL-1042', tr('livrée', 'delivered')]];
   return (
     <div className="max-w-[37rem] mx-auto px-4 pt-9 sm:pt-12 pb-10">
       <div className="text-center">
@@ -90,13 +99,12 @@ export const TrackSearchPage: React.FC<{ navigate: Navigate }> = ({ navigate }) 
         <p className="ink-2 mt-2">{tr('Saisissez votre numéro et le code de la commande. Le code est écrit sur votre reçu.', 'Enter your number and the order code. The code is on your receipt.')}</p>
       </div>
       <Card className="p-5 sm:p-7 mt-6">
-        <form onSubmit={submit} noValidate className="space-y-4">
+        <form onSubmit={(e) => void submit(e)} noValidate className="space-y-4">
           <Field label={tr('Téléphone (+221)', 'Phone (+221)')} error={err.phone}><Input type="tel" inputMode="tel" autoComplete="tel-national" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="77 000 11 22" /></Field>
-          <Field label={tr('Code de la commande ou du devis', 'Order or quote code')} error={err.code}><Input value={code} autoCapitalize="characters" onChange={(e) => setCode(e.target.value)} placeholder="JKL-1048" /></Field>
-          <Btn type="submit" full size="lg">{tr('Voir l’avancement', 'See progress')}</Btn>
+          <Field label={tr('Code de la commande ou du devis', 'Order or quote code')} error={err.code}><Input value={code} autoCapitalize="characters" onChange={(e) => setCode(e.target.value)} placeholder="JKL-7K4QX" /></Field>
+          {err.form && <p role="alert" className="text-sm font-bold accent">{err.form}</p>}
+          <Btn type="submit" full size="lg" busy={busy}>{tr('Voir l’avancement', 'See progress')}</Btn>
         </form>
-        <p className="text-xs ink-3 mt-5 mb-2">{tr('Exemples à essayer', 'Examples to try')}</p>
-        <div className="flex flex-wrap gap-2">{demos.filter(([c]) => orders.some((o) => o.code === c) || quotes.some((q) => q.code === c)).map(([c, l]) => <button key={c} type="button" onClick={() => navigate(c.startsWith('DEV') ? 'quote-detail' : 'track-detail', { code: c })} className="min-h-9 px-3 rounded-lg soft border line-strong text-xs font-semibold"><strong>{c}</strong> · {l}</button>)}</div>
       </Card>
     </div>
   );
@@ -132,10 +140,11 @@ export const TrackDetailPage: React.FC<{ code: string; navigate: Navigate }> = (
   const nameOf = useItemName();
   const reorder = useReorder(navigate);
   const [msg, setMsg] = useState('');
+  const [sending, setSending] = useState(false);
   const [rating, setRating] = useState(5);
   const [comment, setComment] = useState('');
   const o = orders.find((x) => x.code === code);
-  if (!o) return <NotFoundPage navigate={navigate} />;
+  if (!o) return <MissingOrder code={code} navigate={navigate} />;
   const step = orderStep(o);
   const photo = o.items.find((i) => i.imageUrl)?.imageUrl;
   const first = nameOf(o.items[0]).toLowerCase();
@@ -169,9 +178,9 @@ export const TrackDetailPage: React.FC<{ code: string; navigate: Navigate }> = (
           <div className="border-t line mt-6 pt-5">
             <h3 className="text-sm font-bold mb-3">{tr('Message à l’atelier', 'Message to the workshop')}</h3>
             {o.messages.length > 0 && <ul className="space-y-2 mb-3">{o.messages.map((m) => <li key={m.id} className={cx('rounded-xl px-3.5 py-2.5 text-sm max-w-[85%]', m.sender === 'client' ? 'ml-auto bg-jeemko-navy text-white dark:bg-slate-700' : 'soft border line')}><p>{m.text}</p><p className="text-xs opacity-80 mt-0.5">{m.sender === 'client' ? tr('Vous', 'You') : tr('Atelier', 'Workshop')} · {trData(m.timestamp, lang)}</p></li>)}</ul>}
-            <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); if (msg.trim()) { addOrderMessage(o.code, 'client', msg.trim()); setMsg(''); } }}>
+            <form className="flex gap-2" onSubmit={async (e) => { e.preventDefault(); if (!msg.trim() || sending) return; setSending(true); if (await addOrderMessage(o.code, 'client', msg.trim())) setMsg(''); setSending(false); }}>
               <Input value={msg} onChange={(e) => setMsg(e.target.value)} aria-label={tr('Message à l’atelier', 'Message to the workshop')} placeholder={tr('Ex. Livraison après 18 h svp…', 'E.g. Delivery after 6 pm please…')} />
-              <Btn type="submit" tone="navy" icon={Send} aria-label={tr('Envoyer', 'Send')} disabled={!msg.trim()} />
+              <Btn type="submit" tone="navy" icon={Send} aria-label={tr('Envoyer', 'Send')} disabled={!msg.trim() || sending} />
             </form>
           </div>
         </Card>
@@ -182,12 +191,12 @@ export const TrackDetailPage: React.FC<{ code: string; navigate: Navigate }> = (
               {o.items.map((i) => <div key={i.id} className="flex justify-between gap-4 text-sm"><span className="ink-2">{i.quantity} × {nameOf(i)}{i.config.text && ` (« ${i.config.text} »)`}</span><span className="font-bold tabular-nums whitespace-nowrap">{formatFcfa(i.unitPrice * i.quantity)}</span></div>)}
               <div className="border-t line pt-2.5 space-y-2"><Row label={tr('Livraison', 'Delivery')}>{o.deliveryFee ? formatFcfa(o.deliveryFee) : tr('Gratuit', 'Free')}</Row><Row label="Total">{formatFcfa(o.total)}</Row><PaidRow o={o} /></div>
             </div>
-            <div className="border-t line mt-4 pt-4 flex items-center gap-3.5"><QrCodeSvg value={trackingUrl(o.code)} size={84} /><div className="text-xs"><p className="ink-3">{tr('Lien de suivi personnel', 'Personal tracking link')}</p><a className="ok font-bold inline-flex items-center gap-1.5 min-h-9" target="_blank" rel="noreferrer" href={buildWhatsappUrl(settings.whatsappPhone, tr(`Bonjour, je vous écris au sujet de ma commande ${o.code}.`, `Hello, I am writing about my order ${o.code}.`))}><MessageCircle className="w-4 h-4" />{tr('WhatsApp atelier', 'Workshop WhatsApp')}</a></div></div>
+            <div className="border-t line mt-4 pt-4 flex items-center gap-3.5"><QrCodeSvg value={trackingUrl(o)} size={84} /><div className="text-xs"><p className="ink-3">{tr('Lien de suivi personnel', 'Personal tracking link')}</p><a className="ok font-bold inline-flex items-center gap-1.5 min-h-9" target="_blank" rel="noreferrer" href={buildWhatsappUrl(settings.whatsappPhone, tr(`Bonjour, je vous écris au sujet de ma commande ${o.code}.`, `Hello, I am writing about my order ${o.code}.`))}><MessageCircle className="w-4 h-4" />{tr('WhatsApp atelier', 'Workshop WhatsApp')}</a></div></div>
           </Card>
           {step === 5 && !o.reviewSubmitted && (
             <Card className="p-5 sm:p-6">
               <h2 className="font-display text-[1.125rem] font-extrabold mb-3">{tr('Votre avis', 'Your review')}</h2>
-              <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); if (comment.trim()) submitReview({ orderCode: o.code, author: o.customerName, role: 'Client vérifié', rating, comment }); }}>
+              <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); if (comment.trim()) void submitReview({ orderCode: o.code, author: o.customerName, role: 'Client vérifié', rating, comment }); }}>
                 <div className="flex" role="radiogroup" aria-label={tr('Note', 'Rating')}>{[1, 2, 3, 4, 5].map((n) => <button key={n} type="button" role="radio" aria-checked={rating === n} aria-label={`${n}/5`} onClick={() => setRating(n)} className="w-10 h-10 inline-flex items-center justify-center text-jeemko-yellow"><Star className={cx('w-6 h-6', n <= rating && 'fill-current')} /></button>)}</div>
                 <Textarea rows={3} value={comment} onChange={(e) => setComment(e.target.value)} aria-label={tr('Votre avis', 'Your review')} placeholder={tr('Que pensez-vous de votre objet ?', 'What do you think of your object?')} />
                 <Btn type="submit" full tone="navy" disabled={!comment.trim()}>{tr('Envoyer mon avis', 'Send my review')}</Btn>
@@ -222,9 +231,9 @@ export const QuoteDetailPage: React.FC<{ code: string; navigate: Navigate }> = (
   }
   const zone = settings.deliveryZones.find((z) => z.id === zoneId) || settings.deliveryZones[0];
   const total = (q.quotedPrice || 0) + zone.fee;
-  const accept = () => {
+  const accept = async () => {
     if (zone.fee > 0 && address.trim().length < 3) return setErr(tr('Indiquez où livrer votre commande.', 'Tell us where to deliver.'));
-    const o = acceptQuote(q.code, { deliveryZoneId: zone.id, deliveryAddress: zone.fee ? address.trim() : '' });
+    const o = await acceptQuote(q.code, { deliveryZoneId: zone.id, deliveryAddress: zone.fee ? address.trim() : '' });
     if (o) navigate('payment', { commande: o.code });
   };
   return (
@@ -245,7 +254,7 @@ export const QuoteDetailPage: React.FC<{ code: string; navigate: Navigate }> = (
             </div>
             {zone.fee > 0 && <Field className="mt-4" label={tr('Adresse de livraison', 'Delivery address')} error={err}><Input value={address} onChange={(e) => setAddress(e.target.value)} placeholder={tr('Ex. Mermoz, près de la pharmacie', 'E.g. Mermoz, near the pharmacy')} /></Field>}
             <div className="soft rounded-xl p-4 my-4 space-y-1.5"><Row label="Total" strong>{formatFcfa(total)}</Row><Row label={`${tr('Acompte', 'Deposit')} (${settings.depositPercent} %)`}>{formatFcfa(computeDeposit(total, settings.depositPercent))}</Row></div>
-            <div className="flex flex-col sm:flex-row gap-2.5"><Btn size="lg" className="flex-1 !text-sm" onClick={accept}>{tr('Accepter et passer à l’acompte', 'Accept and go to deposit')}</Btn><Btn size="lg" tone="outline" className="!text-sm" onClick={() => setAsk(true)}>{tr('Refuser', 'Decline')}</Btn></div>
+            <div className="flex flex-col sm:flex-row gap-2.5"><Btn size="lg" className="flex-1 !text-sm" onClick={() => void accept()}>{tr('Accepter et passer à l’acompte', 'Accept and go to deposit')}</Btn><Btn size="lg" tone="outline" className="!text-sm" onClick={() => setAsk(true)}>{tr('Refuser', 'Decline')}</Btn></div>
           </>
         ) : q.orderCode ? (
           <Btn full size="lg" onClick={() => navigate('track-detail', { code: q.orderCode! })}>{tr('Suivre ma commande', 'Track my order')} {q.orderCode}</Btn>
@@ -277,7 +286,7 @@ export const MyOrderPage: React.FC<{ code: string; navigate: Navigate }> = ({ co
   const detailOf = useItemDetail();
   const reorder = useReorder(navigate);
   const o = orders.find((x) => x.code === code);
-  if (!o) return <NotFoundPage navigate={navigate} />;
+  if (!o) return <MissingOrder code={code} navigate={navigate} />;
   return (
     <div className="max-w-[73rem] mx-auto px-4 sm:px-6 pt-6 pb-10">
       <BackBtn onClick={() => navigate('account')} />

@@ -1,0 +1,561 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --font-display: "Bricolage Grotesque Variable", system-ui, -apple-system, sans-serif;
+  --font-sans: "Manrope Variable", system-ui, -apple-system, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, monospace;
+
+  /* Tailles V2 : aucun texte courant sous 14 px */
+  --text-xs: 0.875rem;
+  --text-xs--line-height: 1.25rem;
+  --text-sm: 0.9375rem;
+  --text-sm--line-height: 1.4375rem;
+
+  --color-jeemko-red: #B3261E;
+  --color-jeemko-red-hover: #931F18;
+  --color-jeemko-navy: #0E1621;
+  --color-jeemko-navy-soft: #182332;
+  --color-jeemko-yellow: #F8BE3D;
+  --color-jeemko-yellow-hover: #E5AA27;
+  --color-jeemko-amber-light: #FFF1C2;
+  --color-jeemko-gold-brown: #8A5A00;
+  --color-jeemko-ice: #F1F5F9;
+  --color-jeemko-stone: #DBE3EA;
+  --color-jeemko-slate: #53606C;
+  --color-jeemko-green: #1F7A4D;
+}
+
+@layer base {
+  html {
+    font-family: var(--font-sans);
+    -webkit-text-size-adjust: 100%;
+  }
+
+  /* Maquette mobile V2 dessinée en 390 : tout suit la largeur du téléphone */
+  @media (max-width: 639px) {
+    html {
+      font-size: clamp(14.5px, 4.1026vw, 18.05px);
+    }
+  }
+
+  button, select, input, textarea, a {
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  button:not(:disabled), select:not(:disabled), label:has(input) {
+    cursor: pointer;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-jeemko-yellow);
+    outline-offset: 2px;
+  }
+
+  h1, h2, h3, h4, .font-display {
+    font-family: var(--font-display);
+  }
+
+  h1, h2 {
+    font-weight: 800;
+  }
+
+  body {
+    overflow-x: hidden;
+  }
+}
+
+/* Rôles de couleur V2 : clair | sombre */
+@utility surface { @apply bg-white dark:bg-[#0D1520]; }
+@utility soft { @apply bg-[#F8FAFC] dark:bg-[#0F172B]; }
+@utility line { @apply border-slate-200 dark:border-slate-800; }
+@utility line-strong { @apply border-slate-200 dark:border-slate-700; }
+@utility ink { @apply text-jeemko-navy dark:text-white; }
+@utility ink-2 { @apply text-[#304057] dark:text-[#DBE5F0]; }
+@utility ink-3 { @apply text-[#45546B] dark:text-[#BDC9DB]; }
+@utility accent { @apply text-jeemko-red dark:text-[#F0756B]; }
+@utility ok { @apply text-[#007A55] dark:text-[#00D492]; }
+@utility warn { @apply text-[#B45309] dark:text-[#FFB900]; }
+@utility no-scrollbar { scrollbar-width: none; &::-webkit-scrollbar { display: none; } }
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.text-balance {
+  text-wrap: balance;
+}
+
+@media print {
+  .no-print {
+    display: none !important;
+  }
+  body {
+    background: #ffffff !important;
+    color: #0D1520 !important;
+  }
+  .print-surface {
+    box-shadow: none !important;
+    border: 1px solid #cbd5e1 !important;
+    margin: 0 !important;
+    padding: 24px !important;
+    max-width: 100% !important;
+  }
+}
+
+@keyframes jeemko-kenburns {
+  0% {
+    transform: scale(1) translate3d(0, 0, 0);
+  }
+  100% {
+    transform: scale(1.09) translate3d(-1%, -1%, 0);
+  }
+}
+
+@keyframes jeemko-marquee-left {
+  0% {
+    transform: translateX(0);
+  }
+  100% {
+    transform: translateX(-50%);
+  }
+}
+
+@keyframes jeemko-marquee-right {
+  0% {
+    transform: translateX(-50%);
+  }
+  100% {
+    transform: translateX(0);
+  }
+}
+
+@keyframes jeemko-fade-up {
+  0% {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes jeemko-tag-swing {
+  0%, 100% {
+    transform: rotate(-8deg);
+  }
+  50% {
+    transform: rotate(6deg);
+  }
+}
+
+@keyframes jeemko-bar {
+  0%, 100% {
+    transform: scaleY(0.35);
+  }
+  50% {
+    transform: scaleY(1);
+  }
+}
+
+@keyframes jeemko-page-enter {
+  0% {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes jeemko-motif-drift {
+  0% {
+    transform: translate3d(0, 0, 0);
+  }
+  50% {
+    transform: translate3d(-18px, 12px, 0);
+  }
+  100% {
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes jeemko-tag-wiggle {
+  0% {
+    transform: rotate(0deg);
+  }
+  25% {
+    transform: rotate(-10deg);
+  }
+  55% {
+    transform: rotate(7deg);
+  }
+  80% {
+    transform: rotate(-3deg);
+  }
+  100% {
+    transform: rotate(0deg);
+  }
+}
+
+@keyframes jeemko-pop {
+  0% {
+    transform: scale(1);
+  }
+  40% {
+    transform: scale(1.22);
+  }
+  75% {
+    transform: scale(0.94);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@keyframes jeemko-heart-beat {
+  0% {
+    transform: scale(1);
+  }
+  35% {
+    transform: scale(1.28);
+  }
+  70% {
+    transform: scale(0.94);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@keyframes jeemko-strata-glide {
+  0% {
+    transform: translateX(0);
+  }
+  50% {
+    transform: translateX(-28px);
+  }
+  100% {
+    transform: translateX(0);
+  }
+}
+
+@keyframes jeemko-float-soft {
+  0%, 100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-5px);
+  }
+}
+
+@keyframes jeemko-shine-sweep {
+  0% {
+    transform: translateX(-120%) skewX(-18deg);
+  }
+  100% {
+    transform: translateX(260%) skewX(-18deg);
+  }
+}
+
+@keyframes jeemko-logo-drop {
+  0% {
+    opacity: 0;
+    transform: translateY(-28px) scale(0.82) rotate(-22deg);
+  }
+  45% {
+    opacity: 1;
+    transform: translateY(4px) scale(1.03) rotate(8deg);
+  }
+  72% {
+    transform: translateY(-2px) scale(1) rotate(-4deg);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1) rotate(0deg);
+  }
+}
+
+@keyframes jeemko-draw-j {
+  0% {
+    stroke-dashoffset: 60;
+    opacity: 0.2;
+  }
+  100% {
+    stroke-dashoffset: 0;
+    opacity: 1;
+  }
+}
+
+@keyframes jeemko-slow-spin {
+  0% {
+    transform: rotate(0deg);
+  }
+  100% {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes jeemko-halo-breathe {
+  0%, 100% {
+    transform: scale(0.95);
+    opacity: 0.55;
+  }
+  50% {
+    transform: scale(1.08);
+    opacity: 0.9;
+  }
+}
+
+@keyframes jeemko-intro-nozzle-x {
+  0% {
+    transform: translateX(-44px);
+  }
+  50% {
+    transform: translateX(44px);
+  }
+  100% {
+    transform: translateX(-44px);
+  }
+}
+
+@keyframes jeemko-intro-gantry-y {
+  0% {
+    transform: translateY(34px);
+  }
+  100% {
+    transform: translateY(-48px);
+  }
+}
+
+@keyframes jeemko-intro-layer-reveal {
+  0% {
+    clip-path: inset(100% 0 0 0);
+  }
+  100% {
+    clip-path: inset(0% 0 0 0);
+  }
+}
+
+@keyframes jeemko-intro-cam-zoom {
+  0% {
+    transform: scale(0.97) translate3d(0, 6px, 0);
+  }
+  100% {
+    transform: scale(1.05) translate3d(0, -4px, 0);
+  }
+}
+
+@keyframes jeemko-intro-scene-enter {
+  0% {
+    opacity: 0;
+    transform: translateY(14px) scale(0.985);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes jeemko-intro-nozzle-spark {
+  0%, 100% {
+    opacity: 0.65;
+    transform: scale(0.85);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.25);
+  }
+}
+
+.animate-jeemko-kenburns {
+  animation: jeemko-kenburns 6s ease-out forwards;
+}
+
+.animate-jeemko-marquee-left {
+  animation: jeemko-marquee-left 42s linear infinite;
+}
+
+.animate-jeemko-marquee-right {
+  animation: jeemko-marquee-right 48s linear infinite;
+}
+
+.animate-jeemko-fade-up {
+  animation: jeemko-fade-up 0.55s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.animate-jeemko-tag-swing {
+  transform-origin: 50% 10%;
+  animation: jeemko-tag-swing 2.8s ease-in-out infinite;
+}
+
+.animate-jeemko-bar {
+  animation: jeemko-bar 0.9s ease-in-out infinite;
+}
+
+.animate-jeemko-page {
+  animation: jeemko-page-enter 0.32s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.animate-jeemko-motif-drift {
+  animation: jeemko-motif-drift 28s ease-in-out infinite;
+}
+
+.animate-jeemko-strata-glide {
+  animation: jeemko-strata-glide 18s ease-in-out infinite;
+}
+
+.animate-jeemko-float {
+  animation: jeemko-float-soft 4.2s ease-in-out infinite;
+}
+
+.animate-jeemko-pop {
+  animation: jeemko-pop 0.38s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.animate-jeemko-heart {
+  animation: jeemko-heart-beat 0.36s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.animate-jeemko-logo-drop {
+  transform-origin: 50% 10%;
+  animation: jeemko-logo-drop 1.15s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-jeemko-draw-j {
+  stroke-dasharray: 60;
+  stroke-dashoffset: 60;
+  animation: jeemko-draw-j 0.95s cubic-bezier(0.22, 1, 0.36, 1) 0.25s forwards;
+}
+
+.animate-jeemko-slow-spin {
+  animation: jeemko-slow-spin 22s linear infinite;
+}
+
+.animate-jeemko-halo {
+  animation: jeemko-halo-breathe 3.8s ease-in-out infinite;
+}
+
+.animate-jeemko-intro-nozzle-x {
+  animation: jeemko-intro-nozzle-x 1.05s ease-in-out infinite;
+}
+
+.animate-jeemko-intro-gantry-y {
+  animation: jeemko-intro-gantry-y 3.4s linear forwards;
+}
+
+.animate-jeemko-intro-layer-reveal {
+  animation: jeemko-intro-layer-reveal 3.4s linear forwards;
+}
+
+.animate-jeemko-intro-cam-zoom {
+  animation: jeemko-intro-cam-zoom 4s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.animate-jeemko-intro-scene {
+  animation: jeemko-intro-scene-enter 0.65s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.animate-jeemko-intro-spark {
+  animation: jeemko-intro-nozzle-spark 0.5s ease-in-out infinite;
+}
+
+.jeemko-tag-interactive svg:first-of-type,
+.jeemko-tag-interactive svg {
+  transform-origin: 50% 12%;
+}
+
+.jeemko-tag-interactive:hover svg {
+  animation: jeemko-tag-wiggle 0.65s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.jeemko-card {
+  transition:
+    transform 0.24s cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 0.24s cubic-bezier(0.16, 1, 0.3, 1),
+    border-color 0.2s ease;
+}
+
+.jeemko-card:hover {
+  transform: translateY(-4px);
+  box-shadow: 0 14px 28px -12px rgba(14, 22, 33, 0.14);
+}
+
+.dark .jeemko-card:hover {
+  box-shadow: 0 16px 32px -12px rgba(0, 0, 0, 0.55);
+}
+
+.jeemko-shine-btn {
+  position: relative;
+  overflow: hidden;
+}
+
+.jeemko-shine-btn::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  width: 38%;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    rgba(255, 255, 255, 0.38),
+    transparent
+  );
+  transform: translateX(-140%) skewX(-18deg);
+  pointer-events: none;
+}
+
+.jeemko-shine-btn:hover::after {
+  animation: jeemko-shine-sweep 0.78s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-jeemko-kenburns,
+  .animate-jeemko-marquee-left,
+  .animate-jeemko-marquee-right,
+  .animate-jeemko-tag-swing,
+  .animate-jeemko-bar,
+  .animate-jeemko-page,
+  .animate-jeemko-fade-up,
+  .animate-jeemko-motif-drift,
+  .animate-jeemko-strata-glide,
+  .animate-jeemko-float,
+  .animate-jeemko-pop,
+  .animate-jeemko-heart,
+  .animate-jeemko-logo-drop,
+  .animate-jeemko-draw-j,
+  .animate-jeemko-slow-spin,
+  .animate-jeemko-halo,
+  .animate-jeemko-intro-nozzle-x,
+  .animate-jeemko-intro-gantry-y,
+  .animate-jeemko-intro-layer-reveal,
+  .animate-jeemko-intro-cam-zoom,
+  .animate-jeemko-intro-scene,
+  .animate-jeemko-intro-spark,
+  .jeemko-tag-interactive:hover svg,
+  .jeemko-shine-btn:hover::after {
+    animation: none !important;
+  }
+
+  .animate-jeemko-draw-j {
+    stroke-dashoffset: 0 !important;
+    opacity: 1 !important;
+  }
+
+  .animate-jeemko-intro-layer-reveal {
+    clip-path: inset(0% 0 0 0) !important;
+  }
+
+  .jeemko-card:hover {
+    transform: none;
+  }
+}
+
+
+
+@keyframes jeemko-wave { 0%, 100% { transform: scaleY(0.3); } 50% { transform: scaleY(1); } }
+@keyframes jeemko-shimmer { 0% { opacity: 0.55; } 50% { opacity: 1; } 100% { opacity: 0.55; } }
+.animate-jeemko-shimmer { animation: jeemko-shimmer 1.3s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) { .animate-jeemko-shimmer { animation: none; } }

@@ -3,7 +3,7 @@ import { AlertTriangle, Archive, ArrowDownNarrowWide, ArrowLeft, ArrowRight, Box
 import { useStore } from '../../context/StoreContext';
 import { trData } from '../../i18n/dynamic';
 import type { CartItem, NavigateAdmin, Order, ProductionStatus } from '../../types/jeemko';
-import { buildWhatsappUrl, deliveryStatusLabel, formatFcfa, normalizePhone, paymentMethodLabel, paymentStatusLabel, productionStatusLabel } from '../../utils/format';
+import { buildWhatsappUrl, deliveryStatusLabel, formatFcfa, normalizePhone, paymentMethodLabel, paymentStatusLabel, productionStatusLabel, trackingUrl } from '../../utils/format';
 import { hasIdea, useItemDetail, useItemName, shortColor } from '../client/parts';
 import { TaggedPhoto } from '../shared/TagLabel';
 import { Badge, Btn, Card, Chip, cx, Dialog, Input, OptionList, Pager, Row, StateCard, Textarea, usePage, useTr } from '../shared/ui';
@@ -46,7 +46,7 @@ export const DepositDialog: React.FC<{ o: Order | null; onClose: () => void }> =
       <Btn full icon={Check} busy={!!busy && busy !== 'deposit_unpaid'} disabled={!!busy} onClick={() => run(full ? 'paid' : 'deposit_paid')}>{busy && busy !== 'deposit_unpaid' ? tr('Vérification en cours', 'Checking') : tr('Marquer comme payé', 'Mark as paid')}</Btn>
       {!full && <Btn full tone="outline" busy={busy === 'deposit_unpaid'} disabled={!!busy} onClick={() => run('deposit_unpaid')}>{busy === 'deposit_unpaid' ? tr('Vérification en cours', 'Checking') : tr('Paiement introuvable', 'Payment not found')}</Btn>}
       {full && <Btn full tone="outline" disabled={!!busy} onClick={onClose}>{tr('Plus tard', 'Later')}</Btn>}
-      <p className="text-xs ink-3">{tr('Prototype : vérifiez dans votre application, aucun paiement n’est lu automatiquement.', 'Prototype: check in your app, no payment is read automatically.')}</p>
+      <p className="text-xs ink-3">{tr('Vérifiez d’abord dans votre application Wave ou Orange Money : aucun paiement n’est lu automatiquement.', 'Check your Wave or Orange Money app first: no payment is read automatically.')}</p>
     </Dialog>
   );
 };
@@ -61,7 +61,9 @@ export const DashboardPage: React.FC<{ navigate: NavigateAdmin }> = ({ navigate 
   const late = orders.filter(isLate);
   const printing = orders.filter((o) => isOpen(o) && o.productionStatus === 'printing');
   const ready = orders.filter(isReady);
-  const todo = [...late, ...orders.filter((o) => waitsDeposit(o) && !isLate(o)), ...ready].filter((o, i, a) => a.indexOf(o) === i);
+  // Nouvelle commande : acompte pas encore envoyé, ou paiement à la livraison à valider
+  const fresh = orders.filter((o) => isOpen(o) && o.productionStatus === 'to_validate' && !waitsDeposit(o) && !isLate(o));
+  const todo = [...late, ...orders.filter((o) => waitsDeposit(o) && !isLate(o)), ...fresh, ...ready].filter((o, i, a) => a.indexOf(o) === i);
   const tiles: [string, Order[], React.ElementType, boolean][] = [[tr('En retard', 'Late'), late, AlertTriangle, true], [tr('En fabrication', 'Being made'), printing, Printer, false], [tr('Prêtes à remettre', 'Ready to hand over'), ready, CircleCheck, false]];
   return (
     <Wrap>
@@ -73,8 +75,9 @@ export const DashboardPage: React.FC<{ navigate: NavigateAdmin }> = ({ navigate 
         <h2 className="font-display text-[1.3125rem] font-extrabold pb-3 border-b line">{tr('À faire maintenant', 'To do now')}</h2>
         {todo.length ? <ul>{todo.map((o) => {
           const n = next(o);
-          const tone = isLate(o) ? 'late' : waitsDeposit(o) ? 'warn' : 'ok';
-          const label = isLate(o) ? tr('En retard', 'Late') : waitsDeposit(o) ? tr(`Acompte ${paymentMethodLabel(o.paymentMethod)} à vérifier`, `${paymentMethodLabel(o.paymentMethod)} deposit to check`) : o.deliveryStatus === 'in_delivery' ? tr('En livraison', 'Out for delivery') : tr('Prête à remettre', 'Ready to hand over');
+          const isNew = fresh.includes(o);
+          const tone = isLate(o) ? 'late' : waitsDeposit(o) || isNew ? 'warn' : 'ok';
+          const label = isLate(o) ? tr('En retard', 'Late') : waitsDeposit(o) ? tr(`Acompte ${paymentMethodLabel(o.paymentMethod)} à vérifier`, `${paymentMethodLabel(o.paymentMethod)} deposit to check`) : isNew ? (o.depositRequired ? tr('Nouvelle, acompte pas encore envoyé', 'New, deposit not sent yet') : tr('Nouvelle, paiement à la livraison', 'New, pay on delivery')) : o.deliveryStatus === 'in_delivery' ? tr('En livraison', 'Out for delivery') : tr('Prête à remettre', 'Ready to hand over');
           return <li key={o.id} className="flex items-center justify-between gap-4 py-4 border-b line last:border-b-0 last:pb-0"><button type="button" onClick={() => navigate('order-detail', o.code)} className="text-left min-w-0"><span className="block text-[1rem] font-bold">{o.customerName}</span><span className="block my-1"><Badge dot={false} tone={tone}>{o.code} · {label}</Badge></span><span className="block text-sm ink-2">{itemsText(o, nameOf)}</span></button>{n && <Btn tone="outline" className="sm:min-w-32 shrink-0" aria-label={`${n.short} ${o.code}`} onClick={() => (n.pay ? setPay(o.code) : advanceOrderWorkflow(o.code))}>{n.short}</Btn>}</li>;
         })}</ul> : <p className="text-sm ink-2 pt-4 flex gap-2"><CircleCheck className="w-5 h-5 ok" />{tr('Tout est à jour.', 'Everything is up to date.')}</p>}
       </Card>
@@ -165,11 +168,12 @@ export const OrderPage: React.FC<{ code: string; navigate: NavigateAdmin; openRe
   const need: Record<string, number> = {};
   o.items.forEach((i) => { need[i.config.colorId] = (need[i.config.colorId] || 0) + (findProduct(i.productId)?.weightGrams || 20) * i.quantity; });
   const first = o.customerName.split(' ')[0];
-  const wa = cancelled ? tr(`Bonjour ${first}, votre commande ${o.code} est annulée.`, `Hello ${first}, your order ${o.code} is cancelled.`)
+  const lien = cancelled ? '' : `\n${tr('Suivi', 'Tracking')} : ${trackingUrl(o)}`;
+  const wa = (cancelled ? tr(`Bonjour ${first}, votre commande ${o.code} est annulée.`, `Hello ${first}, your order ${o.code} is cancelled.`)
     : o.deliveryStatus === 'delivered' ? tr(`Bonjour ${first}, votre commande ${o.code} est livrée. Merci pour votre confiance !`, `Hello ${first}, your order ${o.code} has been delivered. Thank you!`)
       : o.productionStatus === 'ready' ? (o.deliveryFee ? tr(`Bonjour ${first}, votre commande ${o.code} est prête. Nous la confions au livreur.`, `Hello ${first}, your order ${o.code} is ready. We are handing it to the courier.`) : tr(`Bonjour ${first}, votre commande ${o.code} est prête. Vous pouvez la retirer à l’atelier.`, `Hello ${first}, your order ${o.code} is ready. You can pick it up at the workshop.`))
-        : o.productionStatus === 'to_validate' ? (o.depositRequired ? tr(`Bonjour ${first}, nous avons bien reçu votre commande ${o.code}. Nous vérifions votre acompte, puis nous lançons la fabrication.`, `Hello ${first}, we have received your order ${o.code}. We are checking your deposit, then we start production.`) : tr(`Bonjour ${first}, nous avons bien reçu votre commande ${o.code}. Vous payez à la livraison.`, `Hello ${first}, we have received your order ${o.code}. You pay on delivery.`))
-          : tr(`Bonjour ${first}, votre commande ${o.code} est en fabrication. Livraison prévue le ${o.dueDate}`, `Hello ${first}, your order ${o.code} is being made. Expected delivery: ${trData(o.dueDate, lang)}`);
+        : o.productionStatus === 'to_validate' ? (o.depositRequired && o.paymentStatus === 'deposit_unpaid' ? tr(`Bonjour ${first}, nous avons bien reçu votre commande ${o.code}. Envoyez l’acompte de ${formatFcfa(o.depositRequired)} pour lancer la fabrication.`, `Hello ${first}, we have received your order ${o.code}. Send the ${formatFcfa(o.depositRequired)} deposit to start production.`) : o.depositRequired ? tr(`Bonjour ${first}, nous avons bien reçu votre commande ${o.code}. Nous vérifions votre acompte, puis nous lançons la fabrication.`, `Hello ${first}, we have received your order ${o.code}. We are checking your deposit, then we start production.`) : tr(`Bonjour ${first}, nous avons bien reçu votre commande ${o.code}. Vous payez à la livraison.`, `Hello ${first}, we have received your order ${o.code}. You pay on delivery.`))
+          : tr(`Bonjour ${first}, votre commande ${o.code} est en fabrication. Livraison prévue le ${o.dueDate}`, `Hello ${first}, your order ${o.code} is being made. Expected delivery: ${trData(o.dueDate, lang)}`)) + lien;
   const h2 = 'font-display text-[1.125rem] font-extrabold mb-3.5';
   const itemColor = item && colors.find((c) => c.id === item.config.colorId);
   const buffer = item?.config.stlId ? getStlBuffer(item.config.stlId) : undefined;
@@ -189,10 +193,10 @@ export const OrderPage: React.FC<{ code: string; navigate: NavigateAdmin; openRe
             <ul>{o.items.map((i) => { const c = colors.find((x) => x.id === i.config.colorId); return <li key={i.id} className="flex items-center justify-between gap-3 py-3 border-b line first:pt-0"><div className="min-w-0"><p className="text-sm font-bold">{i.quantity} × {nameOf(i)}</p><p className="text-xs ink-3 flex flex-wrap items-center gap-x-2.5"><span className="inline-flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-full border border-black/10" style={{ backgroundColor: c?.hex }} />{shortColor(c, lang)}</span><span>{tr('Taille', 'Size')} {i.config.size}</span>{i.config.tag && <span className="font-bold">{tr('Étiquette', 'Label')} : {shortColor(colors.find((x) => x.id === i.config.tagColorId), lang).toLowerCase()}</span>}{i.config.text && <span>{tr('Texte', 'Text')} : « {i.config.text} »</span>}{i.config.logoPreset !== 'none' && <span>Logo : {i.config.customLogoName || ({ heart: tr('cœur', 'heart'), star: tr('étoile', 'star'), jeemko: 'Jeemko' } as Record<string, string>)[i.config.logoPreset] || i.config.logoPreset}</span>}{i.config.stlDimensionsMm && <span>{i.config.stlDimensionsMm}</span>}</p>{hasIdea(i.config) && <button type="button" onClick={() => setItem(i)} className="mt-1 min-h-8 text-left inline-flex items-center gap-1.5 text-xs font-bold warn underline underline-offset-4"><Lightbulb className="w-4 h-4 shrink-0" />{tr('Idée du client à confirmer', 'Customer idea to confirm')}</button>}</div><div className="flex items-center gap-2.5 shrink-0"><Btn size="sm" tone="outline" icon={Box} onClick={() => setItem(i)}>3D</Btn><strong className="text-sm tabular-nums whitespace-nowrap">{formatFcfa(i.unitPrice * i.quantity)}</strong></div></li>; })}</ul>
             <div className="space-y-2 mt-3.5">{Object.entries(need).map(([id, g]) => { const c = colors.find((x) => x.id === id); const ok = !!c?.available && c.stockGrams >= g; return <p key={id} className={cx('rounded-xl soft border line px-4 py-3 text-sm font-medium flex gap-2.5', !ok && 'accent')}>{ok ? <Check className="w-5 h-5 ok shrink-0" /> : <AlertTriangle className="w-5 h-5 shrink-0" />}<span>Filament {lang === 'en' ? c?.nameEn : c?.name} : {g} g {tr('nécessaires', 'needed')}, {(c?.stockGrams || 0).toLocaleString('fr-FR').replace(/[\u202f\u00a0]/g, ' ')} g {tr('en stock', 'in stock')}</span></p>; })}</div>
           </Card>
-          <Card className="p-5 sm:p-6"><h2 className={h2}>{tr('Message WhatsApp prêt', 'WhatsApp message ready')}</h2><p className="soft border line rounded-xl p-4 text-sm font-medium leading-relaxed mb-3.5">{wa}</p><Btn tone="whatsapp" icon={MessageCircle} href={buildWhatsappUrl(o.customerPhone, wa)}>{tr('Envoyer sur WhatsApp', 'Send on WhatsApp')}</Btn></Card>
+          <Card className="p-5 sm:p-6"><h2 className={h2}>{tr('Message WhatsApp prêt', 'WhatsApp message ready')}</h2><p className="soft border line rounded-xl p-4 text-sm font-medium leading-relaxed mb-3.5 whitespace-pre-line break-words">{wa}</p><Btn tone="whatsapp" icon={MessageCircle} href={buildWhatsappUrl(o.customerPhone, wa)}>{tr('Envoyer sur WhatsApp', 'Send on WhatsApp')}</Btn></Card>
           <Card className="p-5 sm:p-6"><h2 className={h2}>{tr('Messages client', 'Customer messages')}</h2>
             {o.messages.length ? <ul className="space-y-2 mb-3.5">{o.messages.map((m) => <li key={m.id} className={cx('rounded-xl px-3.5 py-2.5 text-sm max-w-[85%] w-fit', m.sender === 'atelier' ? 'ml-auto bg-jeemko-navy text-white dark:bg-slate-700' : 'soft border line')}>{m.text}<span className="block text-xs opacity-80">{trData(m.timestamp, lang)}</span></li>)}</ul> : <p className="text-sm ink-3 mb-3.5">{tr('Aucun message pour l’instant.', 'No messages yet.')}</p>}
-            <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); if (reply.trim()) { addOrderMessage(o.code, 'atelier', reply.trim()); setReply(''); } }}><Input value={reply} onChange={(e) => setReply(e.target.value)} placeholder={tr('Répondre au client…', 'Reply to the customer…')} aria-label={tr('Répondre au client', 'Reply to the customer')} /><Btn type="submit" tone="navy" icon={Send} disabled={!reply.trim()}><span className="max-sm:sr-only">{tr('Envoyer', 'Send')}</span></Btn></form>
+            <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); if (reply.trim()) { void addOrderMessage(o.code, 'atelier', reply.trim()); setReply(''); } }}><Input value={reply} onChange={(e) => setReply(e.target.value)} placeholder={tr('Répondre au client…', 'Reply to the customer…')} aria-label={tr('Répondre au client', 'Reply to the customer')} /><Btn type="submit" tone="navy" icon={Send} disabled={!reply.trim()}><span className="max-sm:sr-only">{tr('Envoyer', 'Send')}</span></Btn></form>
           </Card>
           <Card className="p-5 sm:p-6"><h2 className={h2}>{tr('Historique', 'History')}</h2><ul className="space-y-2.5">{o.history.map((h) => <li key={h.id} className="flex justify-between gap-4 text-sm"><span className="font-medium">{trData(h.text, lang)}</span><span className="text-xs ink-3 whitespace-nowrap">{trData(h.timestamp, lang)}</span></li>)}</ul></Card>
         </div>

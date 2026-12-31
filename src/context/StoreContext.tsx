@@ -1,11 +1,8 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  INITIAL_ACCOUNTS,
   INITIAL_COLORS,
   INITIAL_NOTIFICATIONS,
-  INITIAL_ORDERS,
   INITIAL_PRODUCTS,
-  INITIAL_QUOTES,
   INITIAL_REVIEWS,
   INITIAL_SETTINGS,
 } from '../data/seedData';
@@ -30,8 +27,9 @@ import type {
 } from '../types/jeemko';
 import type { Lang } from '../i18n/lang';
 import { trData } from '../i18n/dynamic';
-import { computeDeposit, formatFcfa, futureDateLabel, normalizePhone, nowShortFr } from '../utils/format';
+import { formatFcfa, normalizePhone, nowShortFr } from '../utils/format';
 import { COLLECTION, findAnyProduct } from '../data/collection';
+import { notificationsCommandes, useCommandes } from './useCommandes';
 
 const STORAGE_KEY = 'jeemko_lab_v2';
 
@@ -42,19 +40,23 @@ export interface ToastMessage {
 }
 
 interface PersistedState {
+  /** Commandes sur le serveur : les données d’essai des versions d’avant sont écartées. */
+  serveur: 1;
   products: Product[];
   colors: FilamentColor[];
+  /** Commandes de ce client, passées ou retrouvées sur cet appareil. Celles de l’atelier ne sont jamais gardées ici. */
   orders: Order[];
   quotes: QuoteRequest[];
   reviews: Review[];
   notifications: NotificationItem[];
+  /** Notifications de commandes déjà lues */
+  lues: string[];
   settings: WorkshopSettings;
   cart: CartItem[];
   favorites: string[];
   savedCreations: SavedCreation[];
   accounts: CustomerAccount[];
   currentAccountId: string | null;
-  adminAuthenticated: boolean;
   darkMode: boolean;
   lang: Lang;
   deliveryDraft: {
@@ -73,19 +75,20 @@ interface PersistedState {
 
 function getDefaultState(): PersistedState {
   return {
+    serveur: 1,
     products: INITIAL_PRODUCTS,
     colors: INITIAL_COLORS,
-    orders: INITIAL_ORDERS,
-    quotes: INITIAL_QUOTES,
+    orders: [],
+    quotes: [],
     reviews: INITIAL_REVIEWS,
     notifications: INITIAL_NOTIFICATIONS,
+    lues: [],
     settings: INITIAL_SETTINGS,
     cart: [],
     favorites: [],
     savedCreations: [],
-    accounts: INITIAL_ACCOUNTS,
+    accounts: [],
     currentAccountId: null,
-    adminAuthenticated: false,
     darkMode: false,
     lang: 'fr',
     deliveryDraft: {
@@ -120,19 +123,24 @@ function loadState(): PersistedState {
         compatibleProductIds: p.compatibleProductIds ?? seed.compatibleProductIds,
       };
     });
-    const hydratedOrders = (parsed.orders || INITIAL_ORDERS).map((o) => ({
-      ...o,
-      items: o.items.map((item) => {
-        if (item.imageUrl) return item;
-        const seed = seedProductById.get(item.productId);
-        return seed?.imageUrl ? { ...item, imageUrl: seed.imageUrl } : item;
-      }),
-    }));
+    if (parsed.serveur !== 1) {
+      // Première ouverture depuis le passage au serveur : commandes, devis et comptes d’essai disparaissent.
+      const essai = /^(q-dev-\d+|acc-awa|acc-1|acc-2)$/;
+      parsed.orders = [];
+      parsed.notifications = INITIAL_NOTIFICATIONS;
+      parsed.quotes = (parsed.quotes || []).filter((q) => !essai.test(q.id)).map((q) => ({ ...q, orderCode: undefined }));
+      parsed.accounts = (parsed.accounts || []).filter((a) => !essai.test(a.id));
+      if (parsed.currentAccountId && essai.test(parsed.currentAccountId)) parsed.currentAccountId = null;
+      const vieux = parsed as { adminAuthenticated?: unknown; settings?: { adminLogin?: unknown; adminPassword?: unknown } };
+      delete vieux.adminAuthenticated;
+      delete vieux.settings?.adminLogin;
+      delete vieux.settings?.adminPassword;
+      parsed.serveur = 1;
+    }
     return {
       ...getDefaultState(),
       ...parsed,
       products: hydratedProducts,
-      orders: hydratedOrders,
       deliveryDraft: { ...getDefaultState().deliveryDraft, ...(parsed.deliveryDraft || {}) },
       settings: {
         ...INITIAL_SETTINGS,
@@ -160,7 +168,29 @@ function loadState(): PersistedState {
   }
 }
 
+export interface NewOrderInput {
+  items: CartItem[];
+  customerName: string;
+  customerPhone: string;
+  customerAddress: string;
+  deliveryZoneId: string;
+  notifyChannel: NotifyChannel;
+  paymentMethod: PaymentMethod;
+  sourceQuoteCode?: string;
+  gift?: boolean;
+}
+
 interface StoreContextValue extends PersistedState {
+  /** null : session de l’atelier en cours de vérification */
+  adminSession: boolean | null;
+  /** Les commandes de l’atelier sont lues au moins une fois */
+  adminReady: boolean;
+  adminOffline: boolean;
+  reloadOrders: () => void;
+  /** Une commande absente de l’appareil est-elle encore en cours de lecture ? */
+  orderLookup: 'lecture' | 'panne' | 'fini';
+  retryLookup: () => void;
+  findOrder: (phone: string, code: string) => Promise<'trouvee' | 'inconnue' | 'bloquee'>;
   toasts: ToastMessage[];
   dismissToast: (id: string) => void;
   pushToast: (text: string, tone?: ToastMessage['tone']) => void;
@@ -180,19 +210,10 @@ interface StoreContextValue extends PersistedState {
   clearCart: () => void;
   updateDeliveryDraft: (patch: Partial<PersistedState['deliveryDraft']>) => void;
   // Orders
-  createOrder: (input: {
-    items: CartItem[];
-    customerName: string;
-    customerPhone: string;
-    customerAddress: string;
-    deliveryZoneId: string;
-    notifyChannel: NotifyChannel;
-    paymentMethod: PaymentMethod;
-    demoPaymentOutcome: 'sent' | 'failed' | 'on_delivery';
-    sourceQuoteCode?: string;
-    gift?: boolean;
-  }) => Order;
-  payOrderDeposit: (orderCode: string, method: PaymentMethod) => void;
+  /** Enregistre la commande sur le serveur, acompte en attente. Échoue si le serveur ne répond pas. */
+  createOrder: (input: NewOrderInput) => Promise<Order>;
+  /** Le client dit avoir envoyé l’acompte, ou choisit « cash » : paiement à la livraison. */
+  payOrderDeposit: (orderCode: string, method: PaymentMethod) => Promise<Order>;
   advanceOrderWorkflow: (orderCode: string) => void;
   verifyDeposit: (
     orderCode: string,
@@ -208,7 +229,7 @@ interface StoreContextValue extends PersistedState {
       paidAmount?: number;
     },
   ) => void;
-  addOrderMessage: (orderCode: string, sender: 'client' | 'atelier', text: string) => void;
+  addOrderMessage: (orderCode: string, sender: 'client' | 'atelier', text: string) => Promise<boolean>;
   updateOrderNote: (orderCode: string, note: string) => void;
   updateOrderDueDate: (orderCode: string, dueDate: string) => void;
   archiveOrder: (orderCode: string) => void;
@@ -241,7 +262,7 @@ interface StoreContextValue extends PersistedState {
   acceptQuote: (
     quoteCode: string,
     payload: { deliveryZoneId: string; deliveryAddress: string; acceptedBy?: 'client' | 'atelier' },
-  ) => Order | null;
+  ) => Promise<Order | null>;
   refuseQuote: (quoteCode: string, actor?: 'client' | 'atelier') => void;
   setPendingCreation: (c: Omit<CartItem, 'id'> | null) => void;
   updateAccount: (id: string, patch: Partial<CustomerAccount>, silent?: boolean) => void;
@@ -251,7 +272,7 @@ interface StoreContextValue extends PersistedState {
   allProducts: Product[];
   findProduct: (id: string) => Product | undefined;
   // Reviews
-  submitReview: (input: { orderCode?: string; author: string; role: string; rating: number; comment: string }) => void;
+  submitReview: (input: { orderCode?: string; author: string; role: string; rating: number; comment: string }) => Promise<boolean>;
   updateReviewStatus: (id: string, status: Review['status']) => void;
   // Catalog & colors
   upsertProduct: (product: Product) => void;
@@ -261,16 +282,15 @@ interface StoreContextValue extends PersistedState {
   // Notifications & Contact
   markNotificationRead: (id: string) => void;
   markAllNotificationsRead: (audience: 'client' | 'atelier') => void;
-  sendContactMessage: (input: { name: string; phone: string; subject: string; message: string }) => void;
   // Accounts & auth
   signInCustomer: (phone: string, pin: string) => CustomerAccount | null;
   registerCustomer: (name: string, phone: string, pin: string, address: string) => CustomerAccount;
   signOutCustomer: () => void;
-  signInAdmin: (login: string, password: string) => boolean;
+  signInAdmin: (email: string, password: string) => Promise<'ok' | 'refus' | 'membre'>;
   signOutAdmin: () => void;
   // Settings & reset
   updateSettings: (next: WorkshopSettings) => void;
-  resetDemoData: () => void;
+  resetData: () => void;
   // Helpers
   getColorById: (id: string) => FilamentColor | undefined;
   findOrdersByPhone: (phone: string) => Order[];
@@ -343,6 +363,13 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       setToasts((prev) => prev.filter((t) => t.id !== id));
     }, 3400);
   }, []);
+
+  const setMiennes = useCallback((fn: (l: Order[]) => Order[]) => {
+    setState((prev) => { const orders = fn(prev.orders); return orders === prev.orders ? prev : { ...prev, orders }; });
+  }, []);
+  const signaler = useCallback((texte: string) => pushToast(texte, 'error'), [pushToast]);
+  const srv = useCommandes({ miennes: state.orders, setMiennes, erreur: signaler });
+  const { modifier, commander, actions, lireAtelier } = srv;
 
   const storeStlBuffer = useCallback((id: string, buffer: ArrayBuffer) => {
     stlBuffersRef.current.set(id, buffer);
@@ -437,190 +464,53 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   }, []);
 
   const createOrder = useCallback(
-    (input: {
-      items: CartItem[];
-      customerName: string;
-      customerPhone: string;
-      customerAddress: string;
-      deliveryZoneId: string;
-      notifyChannel: NotifyChannel;
-      paymentMethod: PaymentMethod;
-      demoPaymentOutcome: 'sent' | 'failed' | 'on_delivery';
-      sourceQuoteCode?: string;
-      gift?: boolean;
-    }): Order => {
-      const now = nowShortFr();
-      const maxNum = state.orders.reduce((acc, o) => {
-        const m = o.code.match(/\d+/);
-        return m ? Math.max(acc, parseInt(m[0], 10)) : acc;
-      }, 1048);
-      const code = `JKL-${maxNum + 1}`;
-      const zone =
-        state.settings.deliveryZones.find((z) => z.id === input.deliveryZoneId) ||
-        state.settings.deliveryZones[0];
-      const subtotal = input.items.reduce((s, it) => s + it.unitPrice * it.quantity, 0);
-      const deliveryFee = zone ? zone.fee : 0;
-      const total = subtotal + deliveryFee;
-      const isOnDelivery = input.demoPaymentOutcome === 'on_delivery';
-      const depositRequired = isOnDelivery ? 0 : computeDeposit(total, state.settings.depositPercent);
-      const maxLead = Math.max(
-        48,
-        ...input.items.map((it) => findAnyProduct(state.products, it.productId)?.leadTimeHours || 48),
-      );
-      const order: Order = {
-        id: `ord-${Date.now()}`,
-        code,
-        trackingToken: Math.random().toString(36).slice(2, 9),
-        createdAt: now,
-        dueDate: futureDateLabel(maxLead),
-        customerName: input.customerName.trim(),
-        customerPhone: input.customerPhone.trim(),
-        customerAddress: input.customerAddress.trim() || state.settings.pickupAddress,
-        deliveryZoneId: zone.id,
-        deliveryZoneLabel: zone.label,
-        notifyChannel: input.notifyChannel,
+    async (input: NewOrderInput): Promise<Order> => {
+      const order = await commander({
         items: input.items,
-        subtotal,
-        deliveryFee,
-        total,
-        depositRequired,
-        paidAmount: 0,
-        remainingBalance: total,
-        paymentMethod: input.paymentMethod,
-        orderStatus: 'in_progress',
-        paymentStatus: input.demoPaymentOutcome === 'sent' ? 'to_verify' : 'deposit_unpaid',
-        productionStatus: 'to_validate',
-        deliveryStatus: 'to_prepare',
-        internalNote: isOnDelivery ? 'Paiement intégral à la livraison.' : '',
-        gift: input.gift,
-        messages: [],
-        sourceQuoteCode: input.sourceQuoteCode,
-        history: [
-          {
-            id: `h-${Date.now()}`,
-            text:
-              isOnDelivery
-                ? `Commande confirmée, paiement à la livraison`
-                : input.demoPaymentOutcome === 'sent'
-                  ? `Acompte de ${formatFcfa(depositRequired)} envoyé par ${input.paymentMethod === 'wave' ? 'Wave' : 'Orange Money'} (simulé)`
-                  : `Commande créée, acompte en attente`,
-            actor: 'client',
-            timestamp: now,
-          },
-        ],
-        timelineDates: { received: now },
-      };
-
-      const atelierNotif: NotificationItem = {
-        id: `na-${Date.now()}`,
-        audience: 'atelier',
-        title: `Nouvelle commande · ${code}`,
-        message: `${order.customerName} · ${order.items.map((i) => `${i.quantity} × ${i.productName}`).join(' + ')}${isOnDelivery ? ' (paiement à la livraison)' : ''}`,
-        createdAt: now,
-        read: false,
-        link: { space: 'admin', view: 'order-detail', entityId: code },
-      };
-      const clientNotif: NotificationItem = {
-        id: `nc-${Date.now()}`,
-        audience: 'client',
-        title: `Commande ${code} reçue`,
-        message:
-          isOnDelivery
-            ? 'Paiement prévu à la livraison. L’atelier valide votre commande.'
-            : input.demoPaymentOutcome === 'sent'
-              ? 'L’atelier vérifie votre acompte et votre personnalisation.'
-              : 'Réglez votre acompte pour lancer la fabrication.',
-        createdAt: now,
-        read: false,
-        link: { space: 'client', view: 'track-detail', entityId: code },
-      };
-
-      setState((prev) => ({
-        ...prev,
-        orders: [order, ...prev.orders],
-        cart: input.sourceQuoteCode ? prev.cart : [],
-        notifications: [atelierNotif, clientNotif, ...prev.notifications],
-      }));
+        nom: input.customerName.trim(),
+        tel: input.customerPhone.trim(),
+        adresse: input.customerAddress.trim(),
+        zone: input.deliveryZoneId,
+        canal: input.notifyChannel,
+        moyen: input.paymentMethod,
+        etat: 'unpaid',
+        cadeau: input.gift,
+        devis: input.sourceQuoteCode,
+        delaiHeures: Math.max(48, ...input.items.map((it) => findAnyProduct(state.products, it.productId)?.leadTimeHours || 48)),
+      });
+      if (!input.sourceQuoteCode) setState((prev) => ({ ...prev, cart: [] }));
       return order;
     },
-    [state.orders, state.products, state.settings],
+    [commander, state.products],
   );
 
+  const payOrderDeposit = useCallback((orderCode: string, method: PaymentMethod) => actions.acompte(orderCode, method), [actions]);
+
   const verifyDeposit = useCallback(
-    (
-      orderCode: string,
-      payload: { paymentStatus: PaymentStatus; paymentMethod: PaymentMethod },
-    ) => {
-      const now = nowShortFr();
-      setState((prev) => {
-        const orders = prev.orders.map((o) => {
-          if (o.code !== orderCode) return o;
-          let paidAmount = o.paidAmount;
-          let productionStatus = o.productionStatus;
-          let orderStatus = o.orderStatus;
-          const timelineDates = { ...o.timelineDates };
-          if (payload.paymentStatus === 'deposit_paid') {
-            paidAmount = Math.max(o.paidAmount, o.depositRequired);
-            if (productionStatus === 'to_validate') productionStatus = 'to_launch';
-            if (!timelineDates.validated) timelineDates.validated = now;
-          } else if (payload.paymentStatus === 'paid') {
-            paidAmount = o.total;
-            if (!timelineDates.validated) timelineDates.validated = now;
-            if (o.deliveryStatus === 'delivered') orderStatus = 'completed';
-          } else if (payload.paymentStatus === 'refunded') {
-            paidAmount = 0;
-            orderStatus = 'cancelled';
-          } else if (payload.paymentStatus === 'deposit_unpaid') {
-            paidAmount = 0;
-          }
-          const remainingBalance = Math.max(0, o.total - paidAmount);
-          const methodLabel =
-            payload.paymentMethod === 'wave'
-              ? 'Wave'
-              : payload.paymentMethod === 'orange_money'
-                ? 'Orange Money'
-                : 'Espèces';
-          return {
-            ...o,
-            paymentStatus: payload.paymentStatus,
-            paymentMethod: payload.paymentMethod,
-            depositNotFound: payload.paymentStatus === 'deposit_unpaid',
-            paidAmount,
-            remainingBalance,
-            productionStatus,
-            orderStatus,
-            timelineDates,
-            history: [
-              {
-                id: `h-${Date.now()}`,
-                text: `Paiement mis à jour (${methodLabel})`,
-                actor: 'atelier' as const,
-                timestamp: now,
-              },
-              ...o.history,
-            ],
-          };
-        });
-        const notif: NotificationItem = {
-          id: `nc-${Date.now()}`,
-          audience: 'client',
-          title: `Mise à jour paiement · ${orderCode}`,
-          message:
-            payload.paymentStatus === 'deposit_paid'
-              ? 'Acompte confirmé ! Votre commande est validée.'
-              : payload.paymentStatus === 'paid'
-                ? 'Votre commande est intégralement réglée. Merci !'
-                : payload.paymentStatus === 'deposit_unpaid'
-                  ? 'Acompte introuvable. Relancez le paiement ou écrivez à l’atelier.'
-                  : 'Le statut de paiement de votre commande a été mis à jour.',
-          createdAt: now,
-          read: false,
-          link: { space: 'client', view: 'track-detail', entityId: orderCode },
-        };
-        return { ...prev, orders, notifications: [notif, ...prev.notifications] };
-      });
+    (orderCode: string, payload: { paymentStatus: PaymentStatus; paymentMethod: PaymentMethod }) => {
+      const label = payload.paymentMethod === 'wave' ? 'Wave' : payload.paymentMethod === 'orange_money' ? 'Orange Money' : 'Espèces';
+      modifier(orderCode, (o) => {
+        const patch: Partial<Order> = { ...payload, depositNotFound: payload.paymentStatus === 'deposit_unpaid' };
+        let paidAmount = o.paidAmount;
+        const validated = () => { if (!o.timelineDates.validated) patch.timelineDates = { ...o.timelineDates, validated: nowShortFr() }; };
+        if (payload.paymentStatus === 'deposit_paid') {
+          paidAmount = Math.max(o.paidAmount, o.depositRequired);
+          if (o.productionStatus === 'to_validate') patch.productionStatus = 'to_launch';
+          validated();
+        } else if (payload.paymentStatus === 'paid') {
+          paidAmount = o.total;
+          validated();
+          if (o.deliveryStatus === 'delivered') patch.orderStatus = 'completed';
+        } else if (payload.paymentStatus === 'refunded') {
+          paidAmount = 0;
+          patch.orderStatus = 'cancelled';
+        } else if (payload.paymentStatus === 'deposit_unpaid') {
+          paidAmount = 0;
+        }
+        return { ...patch, paidAmount, remainingBalance: Math.max(0, o.total - paidAmount) };
+      }, `Paiement mis à jour (${label})`);
     },
-    [],
+    [modifier],
   );
 
   const updateOrderStatuses = useCallback(
@@ -634,63 +524,33 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         paidAmount?: number;
       },
     ) => {
-      const now = nowShortFr();
-      setState((prev) => {
-        const orders = prev.orders.map((o) => {
-          if (o.code !== orderCode) return o;
-          const next = { ...o, ...patch };
-          const timelineDates = { ...o.timelineDates };
-          if (patch.productionStatus === 'to_launch' && !timelineDates.validated) timelineDates.validated = now;
-          if (patch.productionStatus === 'printing' && !timelineDates.printing) timelineDates.printing = now;
-          if (patch.productionStatus === 'quality_check' && !timelineDates.quality_check)
-            timelineDates.quality_check = now;
-          if (patch.productionStatus === 'ready' && !timelineDates.ready) {
-            timelineDates.ready = now;
-            next.isLate = false;
-          }
-          if (patch.deliveryStatus === 'delivered' && !timelineDates.delivered) {
-            timelineDates.delivered = now;
-            next.isLate = false;
-          }
-          if (typeof patch.paidAmount === 'number') {
-            next.remainingBalance = Math.max(0, next.total - patch.paidAmount);
-          }
-          if (next.deliveryStatus === 'delivered' && next.paymentStatus === 'paid') {
-            next.orderStatus = 'completed';
-          }
-          return {
-            ...next,
-            timelineDates,
-            history: [
-              {
-                id: `h-${Date.now()}`,
-                text: `Statut mis à jour par l’atelier`,
-                actor: 'atelier' as const,
-                timestamp: now,
-              },
-              ...o.history,
-            ],
-          };
-        });
-        const notif: NotificationItem = {
-          id: `nc-${Date.now()}`,
-          audience: 'client',
-          title: `Suivi mis à jour · ${orderCode}`,
-          message: 'Consultez votre lien de suivi pour voir l’avancement en direct.',
-          createdAt: now,
-          read: false,
-          link: { space: 'client', view: 'track-detail', entityId: orderCode },
-        };
-        return { ...prev, orders, notifications: [notif, ...prev.notifications] };
-      });
+      modifier(orderCode, (o) => {
+        const now = nowShortFr();
+        const next: Partial<Order> = { ...patch };
+        const timelineDates = { ...o.timelineDates };
+        if (patch.productionStatus === 'to_launch' && !timelineDates.validated) timelineDates.validated = now;
+        if (patch.productionStatus === 'printing' && !timelineDates.printing) timelineDates.printing = now;
+        if (patch.productionStatus === 'quality_check' && !timelineDates.quality_check) timelineDates.quality_check = now;
+        if (patch.productionStatus === 'ready' && !timelineDates.ready) {
+          timelineDates.ready = now;
+          next.isLate = false;
+        }
+        if (patch.deliveryStatus === 'delivered' && !timelineDates.delivered) {
+          timelineDates.delivered = now;
+          next.isLate = false;
+        }
+        if (typeof patch.paidAmount === 'number') next.remainingBalance = Math.max(0, o.total - patch.paidAmount);
+        if ((patch.deliveryStatus || o.deliveryStatus) === 'delivered' && (patch.paymentStatus || o.paymentStatus) === 'paid') next.orderStatus = 'completed';
+        return { ...next, timelineDates };
+      }, 'Statut mis à jour par l’atelier');
       pushToast('Modifications enregistrées');
     },
-    [pushToast],
+    [modifier, pushToast],
   );
 
   const advanceOrderWorkflow = useCallback(
     (orderCode: string) => {
-      const order = state.orders.find((o) => o.code === orderCode);
+      const order = lireAtelier.current?.get(orderCode)?.commande;
       if (!order) return;
       if (order.paymentStatus === 'to_verify' || (order.paymentStatus === 'deposit_unpaid' && order.depositRequired > 0)) {
         verifyDeposit(orderCode, { paymentStatus: 'deposit_paid', paymentMethod: order.paymentMethod });
@@ -712,95 +572,53 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         verifyDeposit(orderCode, { paymentStatus: 'paid', paymentMethod: order.paymentMethod });
       }
     },
-    [state.orders, updateOrderStatuses, verifyDeposit],
+    [lireAtelier, updateOrderStatuses, verifyDeposit],
   );
 
   const addOrderMessage = useCallback(
-    (orderCode: string, sender: 'client' | 'atelier', text: string) => {
+    async (orderCode: string, sender: 'client' | 'atelier', text: string): Promise<boolean> => {
       const trimmed = text.trim();
-      if (!trimmed) return;
-      const now = nowShortFr();
-      setState((prev) => {
-        const orders = prev.orders.map((o) => {
-          if (o.code !== orderCode) return o;
-          return {
-            ...o,
-            messages: [
-              ...o.messages,
-              { id: `msg-${Date.now()}`, sender, text: trimmed, timestamp: now },
-            ],
-          };
-        });
-        const notif: NotificationItem = {
-          id: `nm-${Date.now()}`,
-          audience: sender === 'client' ? 'atelier' : 'client',
-          title: sender === 'client' ? `Message client · ${orderCode}` : `Réponse de l’atelier · ${orderCode}`,
-          message: trimmed,
-          createdAt: now,
-          read: false,
-          link:
-            sender === 'client'
-              ? { space: 'admin', view: 'order-detail', entityId: orderCode }
-              : { space: 'client', view: 'track-detail', entityId: orderCode },
-        };
-        return { ...prev, orders, notifications: [notif, ...prev.notifications] };
-      });
+      if (!trimmed) return false;
+      if (sender === 'atelier') {
+        modifier(orderCode, () => ({}), undefined, trimmed);
+      } else {
+        try {
+          await actions.message(orderCode, trimmed);
+        } catch {
+          pushToast('Message non envoyé. Vérifiez votre connexion, puis recommencez.', 'error');
+          return false;
+        }
+      }
       pushToast('Message envoyé');
+      return true;
     },
-    [pushToast],
+    [actions, modifier, pushToast],
   );
 
-  const updateOrderNote = useCallback((orderCode: string, internalNote: string) => {
-    setState((prev) => ({
-      ...prev,
-      orders: prev.orders.map((o) => (o.code === orderCode ? { ...o, internalNote } : o)),
-    }));
-  }, []);
+  const updateOrderNote = useCallback((orderCode: string, internalNote: string) => modifier(orderCode, () => ({ internalNote })), [modifier]);
 
   const updateOrderDueDate = useCallback(
     (orderCode: string, dueDate: string) => {
-      setState((prev) => ({
-        ...prev,
-        orders: prev.orders.map((o) => (o.code === orderCode ? { ...o, dueDate, isLate: false } : o)),
-      }));
+      modifier(orderCode, () => ({ dueDate, isLate: false }));
       pushToast('Modifications enregistrées');
     },
-    [pushToast],
+    [modifier, pushToast],
   );
 
   const archiveOrder = useCallback(
     (orderCode: string) => {
-      setState((prev) => ({
-        ...prev,
-        orders: prev.orders.map((o) => (o.code === orderCode ? { ...o, archived: true } : o)),
-      }));
+      modifier(orderCode, () => ({ archived: true }));
       pushToast(`Commande ${orderCode} archivée`, 'info');
     },
-    [pushToast],
+    [modifier, pushToast],
   );
 
   const cancelOrder = useCallback(
     (orderCode: string) => {
-      const now = nowShortFr();
-      setState((prev) => ({
-        ...prev,
-        orders: prev.orders.map((o) =>
-          o.code === orderCode
-            ? {
-                ...o,
-                orderStatus: 'cancelled' as const,
-                isLate: false,
-                history: [
-                  { id: `hc-${Date.now()}`, text: 'Commande annulée · atelier', actor: 'atelier' as const, timestamp: now },
-                  ...o.history,
-                ],
-              }
-            : o,
-        ),
-      }));
+      modifier(orderCode, () => ({ orderStatus: 'cancelled', isLate: false }), 'Commande annulée · atelier');
       pushToast(`Commande ${orderCode} annulée`, 'info');
     },
-    [pushToast],
+    [modifier, pushToast],
   );
 
   const createQuote = useCallback(
@@ -825,8 +643,8 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       calculatedPrice?: number;
     }): QuoteRequest => {
       const now = nowShortFr();
-      const seq = state.quotes.length + 104;
-      const code = input.type === 'b2b' ? `DEV-00${state.quotes.length + 1}` : `JKL-SM-${seq}`;
+      const hasard = Array.from(crypto.getRandomValues(new Uint8Array(5)), (n) => '23456789BCDFGHJKMNPQRSTVWXZ'[n % 27]).join('');
+      const code = input.type === 'b2b' ? `DEV-${hasard}` : `JKL-SM-${hasard}`;
       const quote: QuoteRequest = {
         id: `q-${Date.now()}`,
         code,
@@ -868,7 +686,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       }));
       return quote;
     },
-    [state.quotes.length, pushToast],
+    [],
   );
 
   const sendQuoteProposal = useCallback(
@@ -911,10 +729,10 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   );
 
   const acceptQuote = useCallback(
-    (
+    async (
       quoteCode: string,
       payload: { deliveryZoneId: string; deliveryAddress: string; acceptedBy?: 'client' | 'atelier' },
-    ): Order | null => {
+    ): Promise<Order | null> => {
       const quote = state.quotes.find((q) => q.code === quoteCode);
       if (!quote || !quote.quotedPrice) return null;
       const now = nowShortFr();
@@ -938,7 +756,9 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           stlId: quote.stlId,
         },
       };
-      const order = createOrder({
+      let order: Order;
+      try {
+      order = await createOrder({
         items: [item],
         customerName: quote.customerOrg ? `${quote.customerName}, ${quote.customerOrg}` : quote.customerName,
         customerPhone: quote.customerPhone,
@@ -946,9 +766,12 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         deliveryZoneId: payload.deliveryZoneId,
         notifyChannel: 'whatsapp',
         paymentMethod: 'wave',
-        demoPaymentOutcome: 'failed', // deposit pending until client pays!
         sourceQuoteCode: quote.code,
       });
+      } catch {
+        pushToast('Commande non créée. Vérifiez votre connexion, puis recommencez.', 'error');
+        return null;
+      }
       setState((prev) => ({
         ...prev,
         quotes: prev.quotes.map((q) =>
@@ -1005,45 +828,6 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     [pushToast],
   );
 
-  /** Règle l’acompte d’une commande déjà créée (devis accepté, paiement repris). Simulation. */
-  const payOrderDeposit = useCallback((orderCode: string, method: PaymentMethod) => {
-    const now = nowShortFr();
-    setState((prev) => {
-      const order = prev.orders.find((o) => o.code === orderCode);
-      if (!order) return prev;
-      const label = method === 'wave' ? 'Wave' : 'Orange Money';
-      return {
-        ...prev,
-        orders: prev.orders.map((o) =>
-          o.code === orderCode
-            ? {
-                ...o,
-                paymentMethod: method,
-                paymentStatus: 'to_verify' as const,
-                depositNotFound: false,
-                history: [
-                  { id: `h-${Date.now()}`, text: `Acompte de ${formatFcfa(o.depositRequired)} envoyé par ${label} (simulé)`, actor: 'client' as const, timestamp: now },
-                  ...o.history,
-                ],
-              }
-            : o,
-        ),
-        notifications: [
-          {
-            id: `na-${Date.now()}`,
-            audience: 'atelier' as const,
-            title: `Acompte à vérifier · ${orderCode}`,
-            message: `${order.customerName} a envoyé un acompte ${label} de ${formatFcfa(order.depositRequired)}.`,
-            createdAt: now,
-            read: false,
-            link: { space: 'admin' as const, view: 'order-detail', entityId: orderCode },
-          },
-          ...prev.notifications,
-        ],
-      };
-    });
-  }, []);
-
   const setPendingCreation = useCallback((pendingCreation: Omit<CartItem, 'id'> | null) => {
     setState((prev) => ({ ...prev, pendingCreation }));
   }, []);
@@ -1075,39 +859,19 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const allProducts = useMemo(() => [...state.products, ...COLLECTION], [state.products]);
   const findProduct = useCallback((id: string) => allProducts.find((p) => p.id === id), [allProducts]);
 
+  /** L’avis arrive dans les messages de la commande : l’atelier choisit ensuite de le publier. */
   const submitReview = useCallback(
-    (input: { orderCode?: string; author: string; role: string; rating: number; comment: string }) => {
-      const now = nowShortFr();
-      const review: Review = {
-        id: `rev-${Date.now()}`,
-        orderCode: input.orderCode,
-        author: input.author.trim(),
-        role: input.role.trim() || 'Client vérifié',
-        rating: input.rating,
-        comment: input.comment.trim(),
-        createdAt: now,
-        status: 'pending',
-      };
-      const atelierNotif: NotificationItem = {
-        id: `na-rev-${Date.now()}`,
-        audience: 'atelier',
-        title: 'Nouvel avis client à modérer',
-        message: `${review.author} (${review.rating}/5) : « ${review.comment.slice(0, 60)} »`,
-        createdAt: now,
-        read: false,
-        link: { space: 'admin', view: 'reviews' },
-      };
-      setState((prev) => ({
-        ...prev,
-        reviews: [review, ...prev.reviews],
-        orders: input.orderCode
-          ? prev.orders.map((o) => (o.code === input.orderCode ? { ...o, reviewSubmitted: true } : o))
-          : prev.orders,
-        notifications: [atelierNotif, ...prev.notifications],
-      }));
+    async (input: { orderCode?: string; author: string; role: string; rating: number; comment: string }): Promise<boolean> => {
+      try {
+        await actions.avis(input.orderCode || '', input.rating, input.comment.trim());
+      } catch {
+        pushToast('Avis non envoyé. Vérifiez votre connexion, puis recommencez.', 'error');
+        return false;
+      }
       pushToast('Avis envoyé, merci !');
+      return true;
     },
-    [pushToast],
+    [actions, pushToast],
   );
 
   const updateReviewStatus = useCallback(
@@ -1165,39 +929,26 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     [pushToast],
   );
 
-  const markNotificationRead = useCallback((id: string) => {
+  // Notifications : celles de l’appareil (devis) et celles déduites des commandes du serveur
+  const { toutes } = srv;
+  const notifications = useMemo(() => {
+    const lues = new Set(state.lues);
+    return [...notificationsCommandes(toutes, 'atelier', lues), ...notificationsCommandes(state.orders, 'client', lues), ...state.notifications];
+  }, [toutes, state.orders, state.lues, state.notifications]);
+  const refNotifications = useRef(notifications);
+  refNotifications.current = notifications;
+  const marquerLues = useCallback((ids: string[]) => {
+    const s = new Set(ids);
     setState((prev) => ({
       ...prev,
-      notifications: prev.notifications.map((n) => (n.id === id ? { ...n, read: true } : n)),
+      lues: [...new Set([...prev.lues, ...ids.filter((id) => id.includes(':'))])].slice(-3000),
+      notifications: prev.notifications.map((n) => (s.has(n.id) ? { ...n, read: true } : n)),
     }));
   }, []);
-
-  const markAllNotificationsRead = useCallback((audience: 'client' | 'atelier') => {
-    setState((prev) => ({
-      ...prev,
-      notifications: prev.notifications.map((n) => (n.audience === audience ? { ...n, read: true } : n)),
-    }));
-  }, []);
-
-  const sendContactMessage = useCallback(
-    (input: { name: string; phone: string; subject: string; message: string }) => {
-      const now = nowShortFr();
-      const notif: NotificationItem = {
-        id: `na-ct-${Date.now()}`,
-        audience: 'atelier',
-        title: `Message contact · ${input.subject || 'Demande'}`,
-        message: `${input.name} (${input.phone}) : ${input.message.trim()}`,
-        createdAt: now,
-        read: false,
-        link: { space: 'admin', view: 'notifications' },
-      };
-      setState((prev) => ({
-        ...prev,
-        notifications: [notif, ...prev.notifications],
-      }));
-      pushToast('Message envoyé');
-    },
-    [pushToast],
+  const markNotificationRead = useCallback((id: string) => marquerLues([id]), [marquerLues]);
+  const markAllNotificationsRead = useCallback(
+    (audience: 'client' | 'atelier') => marquerLues(refNotifications.current.filter((n) => n.audience === audience).map((n) => n.id)),
+    [marquerLues],
   );
 
   const signInCustomer = useCallback(
@@ -1238,21 +989,12 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     pushToast('Vous êtes déconnecté', 'info');
   }, [pushToast]);
 
-  const signInAdmin = useCallback(
-    (login: string, password: string): boolean => {
-      if (login.trim() === state.settings.adminLogin && password === state.settings.adminPassword) {
-        setState((prev) => ({ ...prev, adminAuthenticated: true }));
-        return true;
-      }
-      return false;
-    },
-    [state.settings.adminLogin, state.settings.adminPassword, pushToast],
-  );
-
+  const signInAdmin = srv.connecter;
+  const { deconnecter } = srv;
   const signOutAdmin = useCallback(() => {
-    setState((prev) => ({ ...prev, adminAuthenticated: false }));
+    deconnecter();
     pushToast('Vous êtes déconnecté', 'info');
-  }, [pushToast]);
+  }, [deconnecter, pushToast]);
 
   const updateSettings = useCallback(
     (settings: WorkshopSettings) => {
@@ -1262,10 +1004,10 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     [pushToast],
   );
 
-  const resetDemoData = useCallback(() => {
+  const resetData = useCallback(() => {
     localStorage.removeItem(STORAGE_KEY);
     stlBuffersRef.current.clear();
-    setState((prev) => ({ ...getDefaultState(), lang: prev.lang, darkMode: prev.darkMode, adminAuthenticated: prev.adminAuthenticated }));
+    setState((prev) => ({ ...getDefaultState(), orders: prev.orders, lues: prev.lues, lang: prev.lang, darkMode: prev.darkMode }));
     pushToast('Réglages rétablis');
   }, [pushToast]);
 
@@ -1278,9 +1020,9 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     (phone: string) => {
       const target = normalizePhone(phone);
       if (!target) return [];
-      return state.orders.filter((o) => normalizePhone(o.customerPhone).includes(target));
+      return srv.orders.filter((o) => normalizePhone(o.customerPhone).includes(target));
     },
-    [state.orders],
+    [srv.orders],
   );
 
   const findQuotesByPhone = useCallback(
@@ -1295,6 +1037,15 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const value = useMemo<StoreContextValue>(
     () => ({
       ...state,
+      orders: srv.orders,
+      notifications,
+      adminSession: srv.session,
+      adminReady: srv.atelierPret,
+      adminOffline: srv.panne,
+      reloadOrders: srv.relireAtelier,
+      orderLookup: srv.recherche,
+      retryLookup: srv.relireMiennes,
+      findOrder: actions.retrouver,
       toasts,
       dismissToast,
       pushToast,
@@ -1338,20 +1089,28 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       addColor,
       markNotificationRead,
       markAllNotificationsRead,
-      sendContactMessage,
       signInCustomer,
       registerCustomer,
       signOutCustomer,
       signInAdmin,
       signOutAdmin,
       updateSettings,
-      resetDemoData,
+      resetData,
       getColorById,
       findOrdersByPhone,
       findQuotesByPhone,
     }),
     [
       state,
+      srv.orders,
+      srv.session,
+      srv.atelierPret,
+      srv.panne,
+      srv.relireAtelier,
+      srv.recherche,
+      srv.relireMiennes,
+      actions,
+      notifications,
       toasts,
       dismissToast,
       pushToast,
@@ -1395,14 +1154,13 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       addColor,
       markNotificationRead,
       markAllNotificationsRead,
-      sendContactMessage,
       signInCustomer,
       registerCustomer,
       signOutCustomer,
       signInAdmin,
       signOutAdmin,
       updateSettings,
-      resetDemoData,
+      resetData,
       getColorById,
       findOrdersByPhone,
       findQuotesByPhone,

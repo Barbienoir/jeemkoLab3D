@@ -1,20 +1,20 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ArrowLeft, ArrowRight, Check, CircleCheck, CircleX, Clock, FileText, Gift, Hourglass, LoaderCircle, Printer, ShoppingBag, Trash2 } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Check, CircleCheck, CircleX, Copy, FileText, Gift, Hourglass, LoaderCircle, Printer, ShoppingBag, Trash2 } from 'lucide-react';
+import { NUMEROS_PAIEMENT } from '../../config';
 import { useStore } from '../../context/StoreContext';
 import { DISTRICTS, REGIONS } from '../../data/collection';
 import { trData } from '../../i18n/dynamic';
 import type { CartItem, Navigate, Order, PaymentMethod } from '../../types/jeemko';
-import { buildWhatsappUrl, computeDeposit, formatFcfa, formatPhoneSn, normalizePhone, paymentMethodLabel } from '../../utils/format';
+import { buildWhatsappUrl, computeDeposit, formatFcfa, formatPhoneSn, normalizePhone, paymentMethodLabel, trackingUrl } from '../../utils/format';
 import { BrandMark } from '../shared/BrandMark';
 import { PaymentBadge } from '../shared/PaymentBadges';
 import { ProductThumb } from '../shared/ProductThumb';
 import { QrCodeSvg } from '../shared/QrCodeSvg';
-import { BackBtn, Badge, Btn, Card, Chip, cx, Field, IconBtn, Input, Row, Select, StateCard, Toggle, useTr } from '../shared/ui';
+import { BackBtn, Badge, Btn, Card, copyText, cx, Field, IconBtn, Input, Row, Select, StateCard, Toggle, useTr } from '../shared/ui';
 import { useItemDetail, useItemName } from './parts';
 import { Qty } from './swatches';
-import { NotFoundPage } from './InfoPages';
+import { MissingOrder } from './MissingOrder';
 
-export const trackingUrl = (code: string) => `${window.location.origin}${window.location.pathname}#/suivi/${code}`;
 export const zoneLabel = (z: { label: string; labelEn: string }, lang: string) => (lang === 'en' ? z.labelEn : z.label);
 const feeText = (n: number, tr: <T,>(a: T, b: T) => T) => (n === 0 ? tr('Gratuit', 'Free') : formatFcfa(n));
 
@@ -151,23 +151,49 @@ export const Radio: React.FC<{ on: boolean }> = ({ on }) => <span className={cx(
 
 /* ---------------------------------------------------------------- C13 */
 export const PaymentPage: React.FC<{ orderCode?: string; navigate: Navigate }> = ({ orderCode, navigate }) => {
-  const { cart, orders, settings } = useStore();
+  const { cart, orders, settings, deliveryDraft: d, createOrder } = useStore();
   const tr = useTr();
   const nameOf = useItemName();
   const t = useTotals(cart);
   const order = orderCode ? orders.find((o) => o.code === orderCode) : undefined;
   const methods = settings.paymentMethods;
   const [method, setMethod] = useState<PaymentMethod>(methods.wave ? 'wave' : 'orange_money');
-  if (!order && !cart.length) return <CartPage navigate={navigate} />;
-  if (order && order.paymentStatus !== 'deposit_unpaid') {
-    return <StateCard icon={CircleCheck} tone="ok" title={tr('Acompte déjà envoyé', 'Deposit already sent')} text={tr('Suivez l’avancement de votre commande.', 'Follow your order’s progress.')}><Btn full size="lg" onClick={() => navigate('track-detail', { code: order.code })}>{tr('Suivre ma commande', 'Track my order')}</Btn></StateCard>;
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  if (orderCode && !order) return <MissingOrder code={orderCode} navigate={navigate} />;
+  if (!order && !cart.length && !busy) return <CartPage navigate={navigate} />;
+  if (order && (order.paymentStatus !== 'deposit_unpaid' || order.depositRequired === 0)) {
+    return <StateCard icon={CircleCheck} tone="ok" title={order.depositRequired === 0 ? tr('Paiement à la livraison', 'Pay on delivery') : tr('Acompte déjà envoyé', 'Deposit already sent')} text={tr('Suivez l’avancement de votre commande.', 'Follow your order’s progress.')}><Btn full size="lg" onClick={() => navigate('track-detail', { code: order.code })}>{tr('Suivre ma commande', 'Track my order')}</Btn></StateCard>;
   }
   const items = order ? order.items : cart;
   const sum = order ? { subtotal: order.subtotal, fee: order.deliveryFee, total: order.total, deposit: order.depositRequired || computeDeposit(order.total, settings.depositPercent) } : { subtotal: t.subtotal, fee: t.zone.fee, total: t.total, deposit: t.deposit };
   const back = () => (order ? navigate('track-detail', { code: order.code }) : navigate('delivery'));
   const steps: [string, (() => void) | null][] = order
-    ? [[tr('Devis', 'Quote'), () => navigate('quote-detail', { code: order.sourceQuoteCode || '' })], [tr('Livraison', 'Delivery'), null], [`3. ${tr('Paiement', 'Payment')}`, null]]
+    ? [order.sourceQuoteCode ? [tr('Devis', 'Quote'), () => navigate('quote-detail', { code: order.sourceQuoteCode! })] : [tr('Panier', 'Cart'), null], [tr('Livraison', 'Delivery'), null], [`3. ${tr('Paiement', 'Payment')}`, null]]
     : [[tr('Panier', 'Cart'), () => navigate('cart')], [tr('Livraison', 'Delivery'), () => navigate('delivery')], [`3. ${tr('Paiement', 'Payment')}`, null]];
+  // La commande part à l’atelier avant tout envoi d’argent : l’acompte a toujours un code auquel se rattacher.
+  const pay = async () => {
+    if (busy) return;
+    if (order) return navigate('payment-state', { state: 'attente', m: method, commande: order.code });
+    if (d.name.trim().length < 2 || normalizePhone(d.phone).length !== 9 || (t.zone.fee > 0 && !d.address)) return navigate('delivery');
+    setBusy(true);
+    setErr('');
+    try {
+      const o = await createOrder({
+        items: cart, customerName: d.name, customerPhone: d.phone,
+        customerAddress: t.zone.fee === 0 ? settings.pickupAddress : [d.address, d.landmark].filter(Boolean).join(', '),
+        deliveryZoneId: t.zone.id, notifyChannel: d.channel, paymentMethod: method, gift: d.gift,
+      });
+      navigate('payment-state', { state: 'attente', m: method, commande: o.code });
+    } catch (e) {
+      setBusy(false);
+      setErr(/trop_de_commandes/.test(String(e))
+        ? tr('Trop de commandes en peu de temps. Réessayez dans une heure ou écrivez à l’atelier.', 'Too many orders in a short time. Try again in an hour or write to the workshop.')
+        : /commande_invalide/.test(String(e))
+          ? tr('L’atelier n’a pas pu enregistrer cette commande. Vérifiez vos informations de livraison.', 'The workshop could not save this order. Check your delivery details.')
+          : tr('Commande non envoyée. Vérifiez votre connexion, puis réessayez : elle ne sera pas comptée deux fois.', 'Order not sent. Check your connection, then try again: it will not be counted twice.'));
+    }
+  };
   const line = 'flex justify-between gap-4 text-sm';
   const opts: [PaymentMethod, string, string][] = [
     ...(methods.wave ? [['wave', tr('Payer avec Wave', 'Pay with Wave'), tr('Validation dans l’application', 'Approve in the app')] as [PaymentMethod, string, string]] : []),
@@ -202,109 +228,70 @@ export const PaymentPage: React.FC<{ orderCode?: string; navigate: Navigate }> =
         <div className="surface border-2 line rounded-2xl p-4 flex items-center gap-3.5 opacity-90"><span className="w-5 h-5 rounded-full border-2 border-slate-300 dark:border-slate-600 shrink-0" /><PaymentBadge method="card_soon" /><span className="flex-1"><span className="block text-sm font-bold">{tr('Payer par carte bancaire', 'Pay by card')}</span><span className="block text-xs ink-3">{tr('Pas encore disponible', 'Not available yet')}</span></span><span className="soft rounded-full px-3 py-1 text-xs font-bold whitespace-nowrap">{tr('À venir', 'Soon')}</span></div>
       </div>
       <p className="text-center text-xs ink-2 my-4">{tr('Acompte arrondi aux 100 FCFA supérieurs. Solde à la livraison : espèces, Wave ou Orange Money.', 'Deposit rounded up to the next 100 FCFA. Balance on delivery: cash, Wave or Orange Money.')}</p>
-      <Btn full size="lg" className="!min-h-13" disabled={!opts.length} onClick={() => navigate('payment-state', { state: 'attente', m: method, ...(order ? { commande: order.code } : {}) })}>{tr('Payer l’acompte', 'Pay the deposit')} · {formatFcfa(sum.deposit)}</Btn>
-      <p className="text-center text-xs ink-3 mt-3">{tr('Paiement simulé : aucun argent n’est débité.', 'Simulated payment: no money is taken.')}</p>
+      <Btn full size="lg" className="!min-h-13" disabled={!opts.length} busy={busy} onClick={() => void pay()}>{busy ? tr('Envoi de la commande…', 'Sending the order…') : order ? tr('Payer l’acompte', 'Pay the deposit') : tr('Commander et payer l’acompte', 'Order and pay the deposit')}{!busy && order && ` · ${formatFcfa(sum.deposit)}`}</Btn>
+      {err && <p role="alert" className="text-sm font-bold accent text-center mt-3">{err}</p>}
+      <p className="text-center text-xs ink-3 mt-3">{tr('Rien n’est débité automatiquement : vous envoyez l’acompte vous-même à l’étape suivante.', 'Nothing is charged automatically: you send the deposit yourself in the next step.')}</p>
     </div>
   );
 };
 
 /* ---------------------------------------------------------------- E04, E05, E06 */
 export const PaymentStatePage: React.FC<{ params: Record<string, string>; navigate: Navigate }> = ({ params, navigate }) => {
-  const { cart, orders, deliveryDraft: d, createOrder, payOrderDeposit, settings } = useStore();
+  const { orders, payOrderDeposit, settings, pushToast } = useStore();
   const tr = useTr();
-  const { zone, deposit } = useTotals(cart);
-  const order = params.commande ? orders.find((o) => o.code === params.commande) : undefined;
+  const order = orders.find((o) => o.code === params.commande);
   const method: PaymentMethod = params.m === 'orange_money' ? 'orange_money' : 'wave';
-  const extra: Record<string, string> = params.commande ? { commande: params.commande } : {};
-  const state = params.state;
-  const once = useRef(false);
-  const [left, setLeft] = useState(180);
-  const [phase, setPhase] = useState<'wait' | 'checking' | 'pending'>('wait');
-  const [sim, setSim] = useState<'ok' | 'pending' | 'fail'>('ok');
-  const phaseRef = useRef(phase);
-  phaseRef.current = phase;
-  const timer = useRef(0);
-  useEffect(() => () => window.clearTimeout(timer.current), []);
-  const nav = useRef(navigate);
-  nav.current = navigate;
-  useEffect(() => {
-    if (state !== 'attente') return;
-    setLeft(180);
-    const end = Date.now() + 180_000;
-    const id = window.setInterval(() => {
-      const s = Math.max(0, Math.round((end - Date.now()) / 1000));
-      setLeft(s);
-      if (s === 0 && !once.current && phaseRef.current !== 'checking') nav.current('payment-state', { state: 'expire', m: method, ...extra });
-    }, 1000);
-    return () => window.clearInterval(id);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [state, method]);
-
-  const ready = order ? true : cart.length > 0 && d.name.trim().length > 1 && normalizePhone(d.phone).length === 9;
-  if (!ready && !once.current) return <CartPage navigate={navigate} />;
-  const place = (outcome: 'sent' | 'on_delivery') => {
-    if (once.current) return;
-    once.current = true;
-    let code: string;
-    if (order) {
-      if (outcome === 'sent') payOrderDeposit(order.code, method);
-      code = order.code;
-    } else {
-      code = createOrder({
-        items: cart, customerName: d.name, customerPhone: d.phone,
-        customerAddress: zone.fee === 0 ? settings.pickupAddress : [d.address, d.landmark].filter(Boolean).join(', '),
-        deliveryZoneId: zone.id, notifyChannel: d.channel, paymentMethod: outcome === 'sent' ? method : 'cash', demoPaymentOutcome: outcome, gift: d.gift,
-      }).code;
-    }
-    navigate('confirmation', { code });
-  };
-  const amount = order ? order.depositRequired : deposit;
-  const other = () => navigate('payment', extra);
-
-  if (state === 'echec') {
-    return (
-      <StateCard icon={CircleX} tone="error" title={tr('Le paiement n’a pas abouti', 'The payment did not go through')} text={tr('Rien n’a été débité. Votre commande est gardée pendant 30 minutes.', 'Nothing was charged. Your order is kept for 30 minutes.')}>
-        <Btn full size="lg" onClick={() => navigate('payment-state', { state: 'attente', m: method, ...extra })}>{tr('Réessayer', 'Try again')}</Btn>
-        {settings.paymentMethods.balanceOnDelivery && !order && <Btn full size="lg" tone="outline" onClick={() => place('on_delivery')}>{tr('Payer à la livraison', 'Pay on delivery')}</Btn>}
-        <Btn full size="lg" tone="outline" href={buildWhatsappUrl(settings.whatsappPhone, tr('Bonjour Jeemko Lab, mon paiement n’a pas abouti.', 'Hello Jeemko Lab, my payment did not go through.'))}>{tr('Écrire à l’atelier', 'Write to the workshop')}</Btn>
-      </StateCard>
-    );
-  }
-  if (state === 'expire') {
-    return (
-      <StateCard icon={Clock} tone="warn" title={tr('Le délai est dépassé', 'Time is up')} text={tr('La demande de paiement a expiré. Vous pouvez en lancer une nouvelle.', 'The payment request expired. You can start a new one.')}>
-        <Btn full size="lg" onClick={() => navigate('payment-state', { state: 'attente', m: method, ...extra })}>{tr('Relancer le paiement', 'Restart the payment')}</Btn>
-        <Btn full size="lg" tone="outline" onClick={() => (order ? navigate('track-detail', { code: order.code }) : navigate('cart'))}>{order ? tr('Revenir à ma commande', 'Back to my order') : tr('Revenir au panier', 'Back to cart')}</Btn>
-      </StateCard>
-    );
-  }
-  const checking = phase === 'checking';
-  const verify = () => {
-    if (once.current || checking) return;
-    setPhase('checking');
-    timer.current = window.setTimeout(() => {
-      if (sim === 'ok') return place('sent');
-      if (sim === 'fail') return navigate('payment-state', { state: 'echec', m: method, ...extra });
-      setPhase('pending');
-    }, 1400);
-  };
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
+  if (!order) return params.commande ? <MissingOrder code={params.commande} navigate={navigate} /> : <CartPage navigate={navigate} />;
+  if (!busy && (order.paymentStatus !== 'deposit_unpaid' || order.depositRequired === 0)) return <ConfirmationPage code={order.code} navigate={navigate} />;
+  const extra = { commande: order.code };
   const brand = paymentMethodLabel(method);
-  const view = checking
-    ? { icon: LoaderCircle, title: tr('Vérification en cours', 'Checking'), text: tr(`Nous cherchons la réponse de ${brand}.`, `We are looking for ${brand}’s answer.`) }
-    : phase === 'pending'
-      ? { icon: Hourglass, title: tr('Toujours en attente', 'Still pending'), text: tr(`${brand} n’a pas encore répondu. Validez la demande sur votre téléphone, puis vérifiez à nouveau.`, `${brand} has not answered yet. Approve the request on your phone, then check again.`) }
-      : { icon: Hourglass, title: tr('Paiement en attente', 'Payment pending'), text: tr('Validez la demande sur votre téléphone, puis touchez « J’ai validé ».', 'Approve the request on your phone, then tap “I approved it”.') };
+  const amount = formatFcfa(order.depositRequired);
+  const tell = async (m: PaymentMethod) => {
+    if (busy) return;
+    setBusy(true);
+    setFailed(false);
+    try {
+      await payOrderDeposit(order.code, m);
+      navigate('confirmation', { code: order.code });
+    } catch {
+      setBusy(false);
+      setFailed(true);
+    }
+  };
+  const alert = failed && <p role="alert" className="text-sm font-bold accent">{tr('L’atelier n’a pas reçu votre réponse. Vérifiez votre connexion et touchez à nouveau le bouton. Ne payez pas une seconde fois.', 'The workshop did not get your answer. Check your connection and tap the button again. Do not pay twice.')}</p>;
+
+  if (params.state === 'echec') {
+    return (
+      <StateCard icon={CircleX} tone="error" title={tr('Le paiement n’a pas abouti', 'The payment did not go through')} text={tr(`Votre commande ${order.code} est gardée. Réessayez, ou choisissez une autre solution.`, `Your order ${order.code} is kept. Try again, or pick another option.`)}>
+        {alert}
+        <Btn full size="lg" disabled={busy} onClick={() => navigate('payment-state', { state: 'attente', m: method, ...extra })}>{tr('Réessayer', 'Try again')}</Btn>
+        {settings.paymentMethods.balanceOnDelivery && <Btn full size="lg" tone="outline" busy={busy} onClick={() => void tell('cash')}>{tr('Payer à la livraison', 'Pay on delivery')}</Btn>}
+        <Btn full size="lg" tone="outline" href={buildWhatsappUrl(settings.whatsappPhone, tr(`Bonjour Jeemko Lab, le paiement de l’acompte de ma commande ${order.code} n’a pas abouti.`, `Hello Jeemko Lab, the deposit payment for my order ${order.code} did not go through.`))}>{tr('Écrire à l’atelier', 'Write to the workshop')}</Btn>
+      </StateCard>
+    );
+  }
+  const number = NUMEROS_PAIEMENT[method];
   return (
-    <StateCard {...view} tone="warn" spin={checking} live={phase}>
-      <p className="text-sm font-bold tabular-nums flex items-center justify-center gap-2.5"><PaymentBadge method={method} size="sm" />{brand} · {formatFcfa(amount)} · {Math.floor(left / 60)}:{String(left % 60).padStart(2, '0')}</p>
-      <Btn full size="lg" busy={checking} onClick={verify}>{checking ? tr('Vérification en cours', 'Checking') : phase === 'pending' ? tr('Vérifier à nouveau', 'Check again') : tr('J’ai validé', 'I approved it')}</Btn>
-      <Btn full size="lg" tone="outline" disabled={checking} onClick={other}>{tr('Changer de moyen', 'Change method')}</Btn>
-      <div className="border-t line mt-3 pt-4">
-        <p className="text-xs ink-3">{tr('Paiement simulé : aucun argent n’est débité et aucune demande n’arrive sur votre téléphone. Réponse à essayer :', 'Simulated payment: no money is taken and no request reaches your phone. Answer to try:')}</p>
-        <div className="flex flex-wrap justify-center gap-2 mt-2.5" role="group" aria-label={tr('Réponse simulée', 'Simulated answer')}>
-          {([['ok', tr('Reçu', 'Received')], ['pending', tr('Toujours en attente', 'Still pending')], ['fail', tr('Échec', 'Failed')]] as ['ok' | 'pending' | 'fail', string][]).map(([id, l]) => <Chip key={id} on={sim === id} disabled={checking} onClick={() => setSim(id)}>{l}</Chip>)}
-        </div>
+    <StateCard
+      icon={busy ? LoaderCircle : Hourglass} tone="warn" spin={busy} live={busy ? 'busy' : 'wait'}
+      title={busy ? tr('Envoi à l’atelier', 'Telling the workshop') : tr('Envoyez votre acompte', 'Send your deposit')}
+      text={number
+        ? tr(`Envoyez ${amount} par ${brand} à ce numéro, puis touchez « J’ai envoyé l’acompte ».`, `Send ${amount} by ${brand} to this number, then tap “I sent the deposit”.`)
+        : tr(`Votre commande est enregistrée. Demandez le numéro ${brand} à l’atelier sur WhatsApp, envoyez ${amount}, puis touchez « J’ai envoyé l’acompte ».`, `Your order is saved. Ask the workshop for the ${brand} number on WhatsApp, send ${amount}, then tap “I sent the deposit”.`)}
+    >
+      <div className="soft border line rounded-xl p-4 text-left space-y-2">
+        <div className="flex items-center gap-3"><PaymentBadge method={method} /><div className="flex-1 min-w-0"><p className="text-xs ink-3">{brand}</p><p className="font-display text-xl font-extrabold tabular-nums">{number || amount}</p></div>{number && <IconBtn icon={Copy} label={tr('Copier le numéro', 'Copy the number')} onClick={async () => { if (await copyText(number.replace(/\s/g, ''))) pushToast('Numéro copié'); }} />}</div>
+        {number && <Row label={tr('Montant', 'Amount')} strong>{amount}</Row>}
+        <Row label={tr('Commande', 'Order')}>{order.code}</Row>
       </div>
+      {alert}
+      {!number && <Btn full size="lg" tone="whatsapp" href={buildWhatsappUrl(settings.whatsappPhone, tr(`Bonjour Jeemko Lab, je veux payer l’acompte de ${amount} de ma commande ${order.code} par ${brand}. À quel numéro ?`, `Hello Jeemko Lab, I want to pay the ${amount} deposit for my order ${order.code} by ${brand}. Which number?`))}>{tr('Demander le numéro', 'Ask for the number')}</Btn>}
+      <Btn full size="lg" busy={busy} onClick={() => void tell(method)}>{tr('J’ai envoyé l’acompte', 'I sent the deposit')}</Btn>
+      <Btn full size="lg" tone="outline" disabled={busy} onClick={() => navigate('payment', extra)}>{tr('Changer de moyen', 'Change method')}</Btn>
+      <Btn full tone="ghost" disabled={busy} onClick={() => navigate('payment-state', { state: 'echec', m: method, ...extra })}>{tr('Le paiement ne marche pas', 'The payment does not work')}</Btn>
+      <p className="text-xs ink-3">{tr('L’atelier vérifie chaque acompte à la main avant de lancer la fabrication.', 'The workshop checks every deposit by hand before starting production.')}</p>
     </StateCard>
   );
 };
@@ -315,8 +302,9 @@ export const ConfirmationPage: React.FC<{ code: string; navigate: Navigate }> = 
   const { orders, lang } = useStore();
   const tr = useTr();
   const o = orders.find((x) => x.code === code);
-  if (!o) return <NotFoundPage navigate={navigate} />;
-  const lost = !isOnDelivery(o) && o.paymentStatus === 'deposit_unpaid';
+  if (!o) return <MissingOrder code={code} navigate={navigate} />;
+  const lost = !isOnDelivery(o) && !!o.depositNotFound;
+  const due = !isOnDelivery(o) && !lost && o.paymentStatus === 'deposit_unpaid';
   const checked = o.paymentStatus === 'deposit_paid' || o.paymentStatus === 'paid';
   return (
     <div className="px-4 pt-8 sm:pt-12 pb-8">
@@ -325,10 +313,10 @@ export const ConfirmationPage: React.FC<{ code: string; navigate: Navigate }> = 
         <p className="text-sm font-bold accent mt-5">{o.code}</p>
         <h1 className="font-display text-[1.75rem] sm:text-[1.875rem] leading-tight font-extrabold">{lost ? tr('Acompte à renvoyer', 'Send the deposit again') : tr('Merci ! Commande reçue', 'Thank you! Order received')}</h1>
         <div key={o.paymentStatus} className="animate-jeemko-swap" role="status">
-          <div className="mt-3"><Badge tone={lost ? 'late' : checked ? 'ok' : isOnDelivery(o) ? 'neutral' : 'warn'}>{isOnDelivery(o) ? tr('Paiement à la livraison', 'Pay on delivery') : lost ? tr('Acompte introuvable', 'Deposit not found') : checked ? tr('Acompte vérifié', 'Deposit checked') : tr('Acompte à vérifier', 'Deposit to check')}</Badge></div>
-          <p className="ink-2 text-sm mt-2.5">{lost ? tr('L’atelier n’a pas retrouvé votre acompte. Relancez le paiement ou écrivez-nous.', 'The workshop could not find your deposit. Pay again or write to us.') : checked ? tr('L’atelier a bien reçu votre acompte.', 'The workshop has received your deposit.') : isOnDelivery(o) ? tr('Vous payez à la livraison. L’atelier valide votre commande.', 'You pay on delivery. The workshop is checking your order.') : tr('Votre acompte est en cours de vérification par l’atelier.', 'The workshop is checking your deposit.')}</p>
+          <div className="mt-3"><Badge tone={lost ? 'late' : checked ? 'ok' : isOnDelivery(o) ? 'neutral' : 'warn'}>{isOnDelivery(o) ? tr('Paiement à la livraison', 'Pay on delivery') : lost ? tr('Acompte introuvable', 'Deposit not found') : checked ? tr('Acompte vérifié', 'Deposit checked') : due ? tr('Acompte à envoyer', 'Deposit to send') : tr('Acompte à vérifier', 'Deposit to check')}</Badge></div>
+          <p className="ink-2 text-sm mt-2.5">{lost ? tr('L’atelier n’a pas retrouvé votre acompte. Relancez le paiement ou écrivez-nous.', 'The workshop could not find your deposit. Pay again or write to us.') : checked ? tr('L’atelier a bien reçu votre acompte.', 'The workshop has received your deposit.') : isOnDelivery(o) ? tr('Vous payez à la livraison. L’atelier valide votre commande.', 'You pay on delivery. The workshop is checking your order.') : due ? tr('Envoyez votre acompte pour lancer la fabrication.', 'Send your deposit to start production.') : tr('Votre acompte est en cours de vérification par l’atelier.', 'The workshop is checking your deposit.')}</p>
         </div>
-        <div className="flex justify-center mt-6"><QrCodeSvg value={trackingUrl(o.code)} size={132} /></div>
+        <div className="flex justify-center mt-6"><QrCodeSvg value={trackingUrl(o)} size={132} /></div>
         <p className="text-xs ink-3 mt-2">{tr('Scannez pour retrouver votre suivi', 'Scan to find your tracking page')}</p>
         <div className="soft border line rounded-xl p-4 mt-6 space-y-2 text-left">
           <Row label="Total">{formatFcfa(o.total)}</Row>
@@ -337,8 +325,8 @@ export const ConfirmationPage: React.FC<{ code: string; navigate: Navigate }> = 
           <Row label={tr('Date prévue', 'Expected')}>{trData(o.dueDate, lang)}</Row>
         </div>
         <div className="flex flex-col sm:flex-row sm:flex-wrap justify-center gap-3 mt-6">
-          {lost && <Btn size="lg" onClick={() => navigate('payment', { commande: o.code })}>{tr('Payer l’acompte', 'Pay the deposit')}</Btn>}
-          <Btn size="lg" tone={lost ? 'outline' : 'primary'} onClick={() => navigate('track-detail', { code: o.code })}>{tr('Suivre ma commande', 'Track my order')}</Btn>
+          {(lost || due) && <Btn size="lg" onClick={() => navigate('payment', { commande: o.code })}>{tr('Payer l’acompte', 'Pay the deposit')}</Btn>}
+          <Btn size="lg" tone={lost || due ? 'outline' : 'primary'} onClick={() => navigate('track-detail', { code: o.code })}>{tr('Suivre ma commande', 'Track my order')}</Btn>
           <Btn size="lg" tone="outline" onClick={() => navigate('catalog')}>{tr('Revenir au catalogue', 'Back to catalog')}</Btn>
           <Btn size="lg" tone="outline" icon={FileText} onClick={() => navigate('receipt', { code: o.code })}>{tr('Télécharger le reçu', 'Download the receipt')}</Btn>
         </div>
@@ -354,7 +342,7 @@ export const ReceiptPage: React.FC<{ code: string; navigate: Navigate }> = ({ co
   const nameOf = useItemName();
   const detailOf = useItemDetail();
   const o = orders.find((x) => x.code === code);
-  if (!o) return <NotFoundPage navigate={navigate} />;
+  if (!o) return <MissingOrder code={code} navigate={navigate} />;
   const zone = settings.deliveryZones.find((z) => z.id === o.deliveryZoneId);
   const cap = 'text-xs font-bold uppercase tracking-wide ink-3';
   return (
@@ -374,7 +362,7 @@ export const ReceiptPage: React.FC<{ code: string; navigate: Navigate }> = ({ co
           <tbody>{o.items.map((i) => <tr key={i.id} className="border-b line align-top"><td className="py-3 pr-2"><span className="font-bold">{nameOf(i)}</span><span className="block text-xs ink-3">{detailOf(i)}</span></td><td className="py-3 text-center tabular-nums">{i.quantity}</td><td className="py-3 text-right font-bold tabular-nums whitespace-nowrap">{formatFcfa(i.unitPrice * i.quantity)}</td></tr>)}</tbody>
         </table>
         <div className="flex flex-col-reverse sm:flex-row justify-between gap-6 mt-6">
-          <div className="flex items-center gap-3"><QrCodeSvg value={trackingUrl(o.code)} size={92} /><p className="text-xs ink-3 max-w-40">{tr('Scannez pour suivre votre commande.', 'Scan to track your order.')}</p></div>
+          <div className="flex items-center gap-3"><QrCodeSvg value={trackingUrl(o)} size={92} /><p className="text-xs ink-3 max-w-40">{tr('Scannez pour suivre votre commande.', 'Scan to track your order.')}</p></div>
           <div className="sm:w-80 space-y-2">
             <Row label={tr('Sous-total', 'Subtotal')}>{formatFcfa(o.subtotal)}</Row>
             <Row label={tr('Livraison', 'Delivery')}>{feeText(o.deliveryFee, tr)}</Row>
@@ -383,7 +371,7 @@ export const ReceiptPage: React.FC<{ code: string; navigate: Navigate }> = ({ co
             <Row label={tr('Solde à la livraison', 'Balance on delivery')} strong>{formatFcfa(o.paymentStatus === 'to_verify' ? o.total - o.depositRequired : o.remainingBalance)}</Row>
           </div>
         </div>
-        <p className="text-xs ink-3 mt-8 pt-4 border-t line">{tr('Prototype : aucun paiement réel, Wave et Orange Money sont simulés. Ce reçu n’est pas une facture.', 'Prototype: no real payment, Wave and Orange Money are simulated. This receipt is not an invoice.')}</p>
+        <p className="text-xs ink-3 mt-8 pt-4 border-t line">{tr('L’atelier vérifie chaque paiement à la main. Ce reçu n’est pas une facture.', 'The workshop checks every payment by hand. This receipt is not an invoice.')}</p>
       </Card>
     </div>
   );

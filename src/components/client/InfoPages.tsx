@@ -176,7 +176,7 @@ export const HelpPage: React.FC<{ navigate: Navigate }> = ({ navigate }) => {
 
 /* ---------------------------------------------------------------- C26 */
 export const ContactPage: React.FC = () => {
-  const { settings, sendContactMessage, accounts, currentAccountId } = useStore();
+  const { settings, accounts, currentAccountId } = useStore();
   const tr = useTr();
   const a = accounts.find((x) => x.id === currentAccountId);
   const [f, setF] = useState({ name: a?.name || '', phone: a?.phone || '', subject: 'Devis / information', message: '' });
@@ -195,12 +195,12 @@ export const ContactPage: React.FC = () => {
       <div className="grid lg:grid-cols-2 gap-5 items-start">
         <Card className="p-5 sm:p-6 space-y-4">{lines.map(([I, l, v]) => <div key={l} className="flex gap-3.5"><span className="w-10 h-10 rounded-xl soft border line accent flex items-center justify-center shrink-0"><I className="w-5 h-5" /></span><div className="min-w-0"><p className="text-xs ink-3">{l}</p><p className="text-sm font-bold break-words">{v}</p></div></div>)}<Btn full size="lg" tone="whatsapp" icon={MessageCircle} href={buildWhatsappUrl(settings.whatsappPhone, hello)}>{tr('Écrire sur WhatsApp', 'Write on WhatsApp')}</Btn></Card>
         <Card className="p-5 sm:p-6"><h2 className="font-display text-[1.1875rem] font-extrabold mb-4">{tr('Envoyer un message rapide', 'Send a quick message')}</h2>
-          <form noValidate className="space-y-3.5" onSubmit={(e) => { e.preventDefault(); const x: Record<string, string> = {}; if (f.name.trim().length < 2) x.name = tr('Indiquez votre nom.', 'Enter your name.'); if (normalizePhone(f.phone).length !== 9) x.phone = tr('Le numéro doit avoir 9 chiffres.', 'The number must have 9 digits.'); if (!f.message.trim()) x.message = tr('Écrivez votre message.', 'Write your message.'); setErr(x); if (!Object.keys(x).length) { sendContactMessage(f); setF({ ...f, message: '' }); } }}>
+          <form noValidate className="space-y-3.5" onSubmit={(e) => { e.preventDefault(); const x: Record<string, string> = {}; if (f.name.trim().length < 2) x.name = tr('Indiquez votre nom.', 'Enter your name.'); if (normalizePhone(f.phone).length !== 9) x.phone = tr('Le numéro doit avoir 9 chiffres.', 'The number must have 9 digits.'); if (!f.message.trim()) x.message = tr('Écrivez votre message.', 'Write your message.'); setErr(x); if (!Object.keys(x).length) window.open(buildWhatsappUrl(settings.whatsappPhone, `${f.subject}\n${f.message.trim()}\n\n${f.name.trim()} · ${f.phone.trim()}`), '_blank', 'noopener'); }}>
             <Field label={tr('Nom complet *', 'Full name *')} error={err.name}><Input autoComplete="name" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></Field>
             <Field label={tr('Téléphone / WhatsApp *', 'Phone / WhatsApp *')} error={err.phone}><Input type="tel" autoComplete="tel-national" value={f.phone} onChange={(e) => setF({ ...f, phone: e.target.value })} placeholder="77 000 00 00" /></Field>
             <Field label={tr('Sujet', 'Subject')}><Select value={f.subject} onChange={(e) => setF({ ...f, subject: e.target.value })}>{([['Devis / information', 'Quote / information'], ['Suivi de commande', 'Order tracking'], ['Commande groupée', 'Group order'], ['Autre', 'Other']]).map(([x, y]) => <option key={x} value={x}>{tr(x, y)}</option>)}</Select></Field>
             <Field label="Message *" error={err.message}><Textarea rows={4} value={f.message} onChange={(e) => setF({ ...f, message: e.target.value })} /></Field>
-            <Btn type="submit" full size="lg" icon={Send}>{tr('Envoyer le message', 'Send the message')}</Btn>
+            <Btn type="submit" full size="lg" icon={Send}>{tr('Envoyer sur WhatsApp', 'Send on WhatsApp')}</Btn>
           </form>
         </Card>
       </div>

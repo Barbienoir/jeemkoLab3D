@@ -161,4 +161,4 @@ export const useCustomizable = () => {
   return (p: Product) => (isTagged(p) ? tr('Couleur, étiquette offerte', 'Color, free label') : tr('Prénom, couleur, logo', 'Name, color, logo'));
 };
 
-export const hasIdea = (c: CustomizationConfig) => !!(c.idea || c.ideaPhotoUrl);
+export const hasIdea = (c: CustomizationConfig) => !!(c.idea || c.ideaPhotoUrl || c.ideaPhotoName);

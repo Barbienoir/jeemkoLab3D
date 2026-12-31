@@ -147,7 +147,7 @@ export const ClientLayout: React.FC<Props> = ({ currentView, navigate, children 
             </div>
           </div>
           <div className="relative border-t border-slate-800 py-4 px-4 lg:px-44 text-center text-xs text-[#BECADA]">
-            © 2026 {settings.displayName} · {settings.pickupAddress} · {tr('Prototype : aucun paiement réel, Wave et Orange Money sont simulés.', 'Prototype: no real payment, Wave and Orange Money are simulated.')}
+            © 2026 {settings.displayName} · {settings.pickupAddress} · {tr('Acomptes vérifiés à la main par l’atelier.', 'Deposits checked by hand by the workshop.')}
           </div>
         </footer>
       )}

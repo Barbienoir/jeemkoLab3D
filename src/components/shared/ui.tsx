@@ -69,7 +69,7 @@ export const BackBtn: React.FC<{ onClick?: () => void; label?: string }> = ({ on
 };
 
 /* ---------- Blocs ---------- */
-export const Card: React.FC<React.HTMLAttributes<HTMLDivElement>> = ({ className, ...rest }) => (
+export const Card: React.FC<React.HTMLAttributes<HTMLDivElement> & { ref?: React.Ref<HTMLDivElement> }> = ({ className, ...rest }) => (
   <div className={cx('surface border line rounded-2xl', className)} {...rest} />
 );
 

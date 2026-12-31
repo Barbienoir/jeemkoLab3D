@@ -34,7 +34,7 @@ interface Viewer3DProps {
 }
 
 function getFinishProps(finish: PrintFinish = 'satin') {
-  if (finish === 'matte') return { roughness: 0.72, metalness: 0.04, clearcoat: 0.0 };
+  if (finish === 'matte') return { roughness: 0.72, metalness: 0.04, clearcoat: 0.001 };
   if (finish === 'glossy') return { roughness: 0.18, metalness: 0.1, clearcoat: 0.72 };
   return { roughness: 0.36, metalness: 0.06, clearcoat: 0.25 };
 }
@@ -246,6 +246,9 @@ function createTextTexture(
   texture.needsUpdate = true;
   return texture;
 }
+
+/** Pièces sombres : un peu plus claires quand l'objet lui-même est noir. */
+const accentHex = (hex: string) => (['#14181f', '#0d1520'].includes(hex.toLowerCase()) ? '#2A3342' : '#14181F');
 
 /** Transition courte, immédiate si la personne a demandé moins de mouvement. */
 function tween(ms: number, step: (k: number) => void): () => void {
@@ -791,7 +794,7 @@ export const Viewer3D: React.FC<Viewer3DProps> = ({
 
   const controlsRef = useRef<OrbitControls | null>(null);
   const cameraRef = useRef<THREE.PerspectiveCamera | null>(null);
-  const lastColorRef = useRef<THREE.Color | null>(null);
+  const matsRef = useRef<{ main: THREE.MeshPhysicalMaterial; accent: THREE.MeshStandardMaterial } | null>(null);
   const modelRootRef = useRef<THREE.Group | null>(null);
   const rendererRef = useRef<THREE.WebGLRenderer | null>(null);
   const sceneRef = useRef<THREE.Scene | null>(null);
@@ -1029,10 +1032,8 @@ export const Viewer3D: React.FC<Viewer3DProps> = ({
       clearcoatRoughness: 0.18,
     });
 
-    const isDarkMain =
-      colorHex.toLowerCase() === '#14181f' || colorHex.toLowerCase() === '#0d1520';
     const darkAccentMat = new THREE.MeshStandardMaterial({
-      color: new THREE.Color(isDarkMain ? '#2A3342' : '#14181F'),
+      color: new THREE.Color(accentHex(colorHex)),
       roughness: 0.65,
       metalness: 0.08,
     });
@@ -1075,14 +1076,29 @@ export const Viewer3D: React.FC<Viewer3DProps> = ({
     }
 
     modelRoot.add(meshGroup);
-    // La couleur glisse vers la nouvelle teinte, le reste ne bouge pas
-    const target = mainMat.color.clone();
-    const from = lastColorRef.current;
-    lastColorRef.current = target.clone();
-    if (from && !from.equals(target)) return tween(200, (k) => { mainMat.color.copy(from).lerp(target, k); requestRenderRef.current(); });
+    matsRef.current = { main: mainMat, accent: darkAccentMat };
     requestRenderRef.current();
-    return undefined;
-  }, [modelKind, colorHex, fontsReady, text, textColorHex, fontStyle, reliefStyle, finish, size, logoPreset, customLogoImg, stlBuffer]);
+    // La couleur et la finition sont suivies plus bas, sans reconstruire l'objet.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [modelKind, fontsReady, text, textColorHex, fontStyle, reliefStyle, size, logoPreset, customLogoImg, stlBuffer]);
+
+  // La couleur glisse vers la nouvelle teinte. L'objet reste à l'écran : jamais d'image vide.
+  useEffect(() => {
+    const m = matsRef.current;
+    if (!m) return undefined;
+    const fp = getFinishProps(finish);
+    const from = { c: m.main.color.clone(), a: m.accent.color.clone(), r: m.main.roughness, t: m.main.metalness, k: m.main.clearcoat };
+    const to = new THREE.Color(colorHex || '#F6C343');
+    const toAccent = new THREE.Color(accentHex(colorHex));
+    return tween(180, (k) => {
+      m.main.color.copy(from.c).lerp(to, k);
+      m.accent.color.copy(from.a).lerp(toAccent, k);
+      m.main.roughness = from.r + (fp.roughness - from.r) * k;
+      m.main.metalness = from.t + (fp.metalness - from.t) * k;
+      m.main.clearcoat = from.k + (fp.clearcoat - from.k) * k;
+      requestRenderRef.current();
+    });
+  }, [colorHex, finish]);
 
   useEffect(() => {
     if (!view) return;

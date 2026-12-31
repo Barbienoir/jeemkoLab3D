@@ -10,9 +10,8 @@ import { ProductThumb } from '../shared/ProductThumb';
 import { Viewer3D } from '../studio/Viewer3D';
 import { BackBtn, Btn, Card, cx, Input, Row, useTr } from '../shared/ui';
 import { Qty } from './swatches';
-import { pname, shortColor, toCartItem, useItemDetail, useItemName } from './parts';
+import { COLOR_ONLY, useCustomizable, pname, shortColor, toCartItem, useItemDetail, useItemName } from './parts';
 
-const COLOR_ONLY = ['support-triangle', 'vase-spirale'];
 const tile = (on: boolean) => cx('relative rounded-xl border-2 transition-colors', on ? 'border-jeemko-yellow' : 'border-slate-200 dark:border-slate-700 hover:border-slate-300 dark:hover:border-slate-500');
 const Tick = () => <span className="absolute -top-2 -right-2 z-10 w-5 h-5 rounded-full bg-jeemko-yellow text-jeemko-navy flex items-center justify-center"><Check className="w-3 h-3" strokeWidth={3} /></span>;
 
@@ -21,6 +20,7 @@ export const StudioPage: React.FC<{ params: Record<string, string>; navigate: Na
   const { findProduct, colors, addToCart, saveCreation, savedCreations, pendingCreation, setPendingCreation, settings, darkMode, pushToast, lang } = useStore();
   const tr = useTr();
   const detail = useItemDetail();
+  const canChange = useCustomizable();
   const saved = savedCreations.find((c) => c.id === params.creation);
   const resumed = params.resume === '1' ? pendingCreation : null;
   const init: Partial<CustomizationConfig> = saved?.config || resumed?.config || {};
@@ -112,7 +112,7 @@ export const StudioPage: React.FC<{ params: Record<string, string>; navigate: Na
         <button key={m.id} type="button" aria-pressed={m.id === product.id} onClick={() => { setPid(m.id); setPhoto(false); }} className={cx(tile(m.id === product.id), 'text-left overflow-visible flex flex-col')}>
           {m.id === product.id && <Tick />}
           <span className="block w-full rounded-t-[0.625rem] overflow-hidden"><ProductThumb name={pname(m, lang)} imageUrl={m.imageUrl} model3d={m.model3d} aspectClass="aspect-[8/5]" /></span>
-          <span className="px-2.5 py-2 block"><span className="block text-sm font-bold leading-tight">{pname(m, lang)}</span><span className="block text-xs ink-3 mt-0.5 tabular-nums">{formatFcfa(m.basePrice)}</span></span>
+          <span className="px-2.5 py-2 block"><span className="block text-sm font-bold leading-tight">{pname(m, lang)}</span><span className="block text-xs ink-3 mt-0.5 tabular-nums">{formatFcfa(m.basePrice)}</span><span className="block text-xs font-semibold warn mt-1 leading-tight">{canChange(m)}</span></span>
         </button>
       ))}
     </div>
@@ -123,7 +123,7 @@ export const StudioPage: React.FC<{ params: Record<string, string>; navigate: Na
         <button key={c.id} type="button" aria-pressed={c.id === colorId} onClick={() => setColorId(c.id)} className={cx(tile(c.id === colorId), 'soft py-2.5 px-0.5 flex flex-col items-center gap-1.5')}>
           {c.id === colorId && <Tick />}
           <span className="w-9 h-9 rounded-full border border-black/10 dark:border-white/20" style={{ backgroundColor: c.hex }} />
-          <span className="text-[0.8125rem] font-bold leading-none">{shortColor(c, lang)}</span>
+          <span className="text-[0.6875rem] min-[26rem]:text-[0.8125rem] font-bold leading-none">{shortColor(c, lang)}</span>
         </button>
       ))}
     </div>
@@ -236,11 +236,11 @@ export const StudioPage: React.FC<{ params: Record<string, string>; navigate: Na
           {mode === 'guided' ? (
             <Card className="p-5 sm:p-6">
               <ol className="grid grid-cols-5 gap-1.5">
-                {stepNames.map((s, i) => <li key={s}><button type="button" aria-current={i === step ? 'step' : undefined} onClick={() => goStep(i)} className="w-full text-left"><span className={cx('block h-1.5 rounded-full', i <= step ? 'bg-jeemko-yellow' : 'bg-slate-200 dark:bg-slate-700')} /><span className={cx('block text-[0.8125rem] mt-1.5 truncate', i === step ? 'font-extrabold' : 'font-semibold ink-2')}>{s}</span></button></li>)}
+                {stepNames.map((s, i) => <li key={s}><button type="button" aria-current={i === step ? 'step' : undefined} onClick={() => goStep(i)} className="w-full text-left"><span className={cx('block h-1.5 rounded-full', i <= step ? 'bg-jeemko-yellow' : 'bg-slate-200 dark:bg-slate-700')} /><span className={cx('block text-[0.6875rem] min-[26rem]:text-[0.8125rem] mt-1.5 tracking-tight', i === step ? 'font-extrabold' : 'font-semibold ink-2')}>{s}</span></button></li>)}
               </ol>
               <p className="text-xs font-bold ink-3 mt-6">{tr('Étape', 'Step')} {step + 1} {tr('sur', 'of')} 5</p>
               <h2 className="font-display text-[1.375rem] font-extrabold leading-tight">{stepTitles[step]}</h2>
-              {step === 0 && <p className="text-xs ink-2 mt-1">{tr('Ces 7 objets acceptent un prénom, un logo et la couleur de votre choix.', 'These 7 objects take a name, a logo and the color you like.')}</p>}
+              {step === 0 && <p className="text-xs ink-2 mt-1">{tr('Sous chaque objet : ce que vous pouvez changer.', 'Under each object: what you can change.')}</p>}
               <div className="mt-4">
                 {step === 0 && modelGrid('grid-cols-2 min-[26rem]:grid-cols-3')}
                 {step === 1 && colorGrid}
@@ -258,7 +258,8 @@ export const StudioPage: React.FC<{ params: Record<string, string>; navigate: Na
                   </>
                 )}
               </div>
-              {step < 4 && <div className="flex gap-2.5 mt-5">{step > 0 && <Btn size="lg" tone="outline" icon={ArrowLeft} aria-label={tr('Étape précédente', 'Previous step')} onClick={() => goStep(step - 1)} />}<Btn full size="lg" tone="navy" iconRight={ArrowRight} onClick={() => goStep(step + 1)} className="!text-sm">{tr('Suivant', 'Next')} : {nextNames[step]}</Btn></div>}
+              {step < 4 && <div className="soft border line rounded-xl px-3.5 py-2.5 mt-5 flex items-center justify-between gap-3 text-sm"><span className="min-w-0"><span className="block font-bold truncate">{pname(product, lang)}</span><span className="block text-xs ink-3 truncate">{[shortColor(color, lang), shownText.trim() && `« ${shownText.trim()} »`].filter(Boolean).join(' · ')}</span></span><strong className="tabular-nums whitespace-nowrap">{formatFcfa(unit)}</strong></div>}
+              {step < 4 && <div className="flex gap-2.5 mt-3">{step > 0 && <Btn size="lg" tone="outline" icon={ArrowLeft} aria-label={tr('Étape précédente', 'Previous step')} onClick={() => goStep(step - 1)} />}<Btn full size="lg" tone="navy" iconRight={ArrowRight} onClick={() => goStep(step + 1)} className="!text-sm">{tr('Suivant', 'Next')} : {nextNames[step]}</Btn></div>}
             </Card>
           ) : (
             <div className="space-y-5">

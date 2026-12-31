@@ -115,7 +115,7 @@ const AdminApp: React.FC<Props> = ({ view, id, navigate, goPublic }) => {
 
       <header className="no-print sticky top-0 z-30 h-16 surface border-b line px-4 sm:px-6 flex items-center gap-3">
         <button type="button" onClick={() => navigate('dashboard')} className="lg:hidden shrink-0" aria-label={tr('Tableau de bord', 'Dashboard')}><JeemkoTagSymbol mode={darkMode ? 'dark' : 'light'} px={32} /></button>
-        <Head className="flex-1 font-display font-extrabold text-[1.0625rem] truncate">{title}</Head>
+        <Head className="flex-1 font-display font-extrabold text-[0.8125rem] min-[26rem]:text-[1.0625rem] truncate">{title}</Head>
         <button type="button" onClick={() => setLang(lang === 'fr' ? 'en' : 'fr')} aria-label={tr('Passer en anglais', 'Passer en français')} className={cx(top, 'px-2.5 gap-1.5 text-xs font-bold')}><Globe className="w-4 h-4 hidden sm:block" />{lang.toUpperCase()}</button>
         <button type="button" onClick={() => setDarkMode(!darkMode)} aria-label={darkMode ? tr('Mode clair', 'Light mode') : tr('Mode sombre', 'Dark mode')} className={cx(top, 'w-9')}>{darkMode ? <Sun className="w-4 h-4 text-jeemko-yellow" /> : <Moon className="w-4 h-4" />}</button>
         <button type="button" onClick={() => navigate('notifications')} aria-label={`Notifications (${n.unread})`} className={cx(top, 'w-9 relative')}><Bell className="w-4 h-4" />{n.unread > 0 && <span className="absolute -top-1.5 -right-1.5 min-w-[1.125rem] h-[1.125rem] px-1 rounded-full bg-jeemko-red text-white text-[0.6875rem] font-bold flex items-center justify-center">{n.unread}</span>}</button>

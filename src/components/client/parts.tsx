@@ -146,3 +146,10 @@ export const ItemLine: React.FC<{ photo?: string; title: string; sub?: string; p
   </div>
 );
 export { Btn, Card };
+
+/** Ce que le client peut changer sur un objet, annoncé dès le choix. */
+export const COLOR_ONLY = ['support-triangle', 'vase-spirale'];
+export const useCustomizable = () => {
+  const tr = useTr();
+  return (p: Product) => (!p.customizable || p.maxTextLength === 0 || COLOR_ONLY.includes(p.id) ? tr('Couleur', 'Color') : tr('Prénom, couleur, logo', 'Name, color, logo'));
+};

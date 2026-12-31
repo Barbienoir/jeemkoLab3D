@@ -27,6 +27,7 @@ const useClients = (): Client[] => {
 const count = (n: number, tr: <T,>(a: T, b: T) => T) => `${n} ${tr(n > 1 ? 'commandes' : 'commande', n > 1 ? 'orders' : 'order')}`;
 export const ClientsPage: React.FC<{ navigate: NavigateAdmin }> = ({ navigate }) => {
   const clients = useClients();
+  const { lang } = useStore();
   const tr = useTr();
   const [q, setQ] = useState('');
   const [page, setPage] = useState(1);
@@ -38,7 +39,7 @@ export const ClientsPage: React.FC<{ navigate: NavigateAdmin }> = ({ navigate })
       {list.length ? <DataTable rows={pg.slice} rowKey={(c) => c.key} onOpen={(c) => navigate('client-detail', c.key)} openLabel={(c) => `${tr('Ouvrir la fiche de', 'Open')} ${c.name}`} footer={<Pager {...pg} onPage={setPage} />} cols={[
         { head: tr('Client', 'Customer'), w: '1.6fr', cell: (c) => <><strong className="block">{c.name}</strong><span className="block text-xs ink-3">{count(c.orders.length, tr)}</span></> },
         { head: tr('Téléphone', 'Phone'), w: '1fr', cell: (c) => c.phone },
-        { head: tr('Quartier', 'District'), w: '1.4fr', cell: (c) => c.address },
+        { head: tr('Quartier', 'District'), w: '1.4fr', cell: (c) => trData(c.address, lang) },
         { head: 'Total', w: '1fr', right: true, cell: (c) => <strong className="tabular-nums whitespace-nowrap">{formatFcfa(c.total)}</strong> },
       ]} /> : <Card className="p-10 text-center text-sm ink-2">{tr('Aucun client trouvé.', 'No customer found.')}</Card>}
     </Wrap>

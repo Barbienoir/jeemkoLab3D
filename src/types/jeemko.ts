@@ -169,6 +169,8 @@ export interface Order {
   messages: OrderMessage[];
   history: OrderHistoryEvent[];
   sourceQuoteCode?: string;
+  /** L’atelier n’a pas retrouvé l’acompte annoncé. */
+  depositNotFound?: boolean;
   reviewSubmitted?: boolean;
   timelineDates: Partial<
     Record<'received' | 'validated' | 'printing' | 'quality_check' | 'ready' | 'delivered', string>

@@ -8,7 +8,7 @@ import { BrandMotif } from '../shared/BrandMotif';
 import { CartIcon } from '../shared/CartIcon';
 import { ProductThumb } from '../shared/ProductThumb';
 import { BackBtn, Btn, Card, Checks, Chip, cx, Info, Pager, Section, Select, usePage, useTr } from '../shared/ui';
-import { baseConfig, Eyebrow, PageHead, PhotoCard, pname, ProductCard, shortColor, toCartItem, useQuickAdd } from './parts';
+import { useCustomizable, baseConfig, Eyebrow, PageHead, PhotoCard, pname, ProductCard, shortColor, toCartItem, useQuickAdd } from './parts';
 import { FavBtn, Swatches } from './swatches';
 
 const Viewer3D = React.lazy(() => import('../studio/Viewer3D').then((m) => ({ default: m.Viewer3D })));
@@ -21,6 +21,7 @@ const norm = (s: string) => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u
 export const CatalogPage: React.FC<{ universe?: string; price?: string; navigate: Navigate }> = ({ universe: u0, price: p0, navigate }) => {
   const { products, lang } = useStore();
   const tr = useTr();
+  const canChange = useCustomizable();
   const [q, setQ] = useState('');
   const [universe, setUniverse] = useState<'all' | UniverseId>((['bureau', 'enfants', 'cadeaux', 'maison'].includes(u0 || '') ? u0 : 'all') as 'all' | UniverseId);
   const [price, setPrice] = useState<Price>((['low', 'mid', 'high'].includes(p0 || '') ? p0 : 'all') as Price);
@@ -106,7 +107,7 @@ export const CatalogPage: React.FC<{ universe?: string; price?: string; navigate
           <>
             <div className="grid grid-cols-1 min-[26rem]:grid-cols-2 lg:grid-cols-4 gap-3.5 sm:gap-5 mt-5">
               {pg.slice.map((p) => (
-                <ProductCard key={p.id} product={p} navigate={navigate} badge={p.maxTextLength > 0 && p.id === 'support-telephone' ? tr('Prénom et couleur', 'Name and color') : tr('Couleur au choix', 'Pick a color')} />
+                <ProductCard key={p.id} product={p} navigate={navigate} badge={canChange(p)} />
               ))}
             </div>
             <Pager {...pg} onPage={(n) => { setPage(n); listRef.current?.scrollIntoView({ block: 'start' }); }} className="mt-5" />
@@ -174,6 +175,7 @@ export const ProductPage: React.FC<{ id: string; navigate: Navigate }> = ({ id, 
   const isCollection = !product.customizable;
   const dims = dimsFor(product.dimensionsCm, lang === 'en');
   const suggestions = ['pc-dino', 'lampe-sablier', 'plateau-chiffres', 'creche-noel', 'chat-bleu'].filter((x) => x !== product.id).slice(0, 4).map((x) => findProduct(x)!).filter(Boolean);
+  const canChange = useCustomizable();
   const related = allProducts.filter((p) => p.visible && !p.isPack && p.id !== product.id && p.universe === product.universe && p.customizable && !suggestions.includes(p)).slice(0, 3);
 
   const fold = (key: string, title: string, Ico: React.ElementType, body: React.ReactNode, cls?: string) => (
@@ -220,7 +222,8 @@ export const ProductPage: React.FC<{ id: string; navigate: Navigate }> = ({ id, 
             <span className="font-display text-[1.875rem] font-bold tabular-nums">{formatFcfa(product.basePrice)}</span>
             <span className="text-xs ink-3">{tr('Acompte', 'Deposit')} {settings.depositPercent} % : {formatFcfa(computeDeposit(product.basePrice, settings.depositPercent))}</span>
           </div>
-          <p className="text-sm font-bold mt-5">{tr('Couleur', 'Color')} : {shortColor(color, lang)}</p>
+          <p className="text-sm ink-2 mt-3"><strong>{tr('Personnalisable', 'You can customize')} :</strong> {canChange(product).toLowerCase()}</p>
+          <p className="text-sm font-bold mt-4">{tr('Couleur', 'Color')} : {shortColor(color, lang)}</p>
           <Swatches value={colorId} onChange={setColorId} className="mt-2.5" />
           {!isCollection && <p className="text-xs ink-3 mt-2.5">{tr('Toutes les 12 couleurs & finitions sont disponibles dans le Studio 3D.', 'All 12 colors & finishes are available in the 3D Studio.')}</p>}
           <dl className="grid grid-cols-3 gap-3 mt-5 py-4 border-y line text-xs">

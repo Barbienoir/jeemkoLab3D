@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ArrowLeft, ArrowRight, Check, CircleCheck, CircleX, Clock, FileText, Gift, Hourglass, Printer, ShoppingBag, Trash2 } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Check, CircleCheck, CircleX, Clock, FileText, Gift, Hourglass, LoaderCircle, Printer, ShoppingBag, Trash2 } from 'lucide-react';
 import { useStore } from '../../context/StoreContext';
 import { DISTRICTS, REGIONS } from '../../data/collection';
 import { trData } from '../../i18n/dynamic';
@@ -9,7 +9,7 @@ import { BrandMark } from '../shared/BrandMark';
 import { PaymentBadge } from '../shared/PaymentBadges';
 import { ProductThumb } from '../shared/ProductThumb';
 import { QrCodeSvg } from '../shared/QrCodeSvg';
-import { BackBtn, Btn, Card, cx, Field, IconBtn, Input, Row, Select, StateCard, Toggle, useTr } from '../shared/ui';
+import { BackBtn, Badge, Btn, Card, Chip, cx, Field, IconBtn, Input, Row, Select, StateCard, Toggle, useTr } from '../shared/ui';
 import { useItemDetail, useItemName } from './parts';
 import { Qty } from './swatches';
 import { NotFoundPage } from './InfoPages';
@@ -106,7 +106,7 @@ export const DeliveryPage: React.FC<{ navigate: Navigate }> = ({ navigate }) => 
     if (Object.keys(x).length) return void window.setTimeout(() => document.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus(), 30);
     navigate('payment');
   };
-  const nErr = Object.keys(err).length;
+  const nErr = Object.values(err).filter(Boolean).length;
   return (
     <form onSubmit={submit} noValidate className="max-w-[62rem] mx-auto px-4 sm:px-6 pt-5 pb-8">
       <BackBtn onClick={() => navigate('cart')} />
@@ -119,14 +119,14 @@ export const DeliveryPage: React.FC<{ navigate: Navigate }> = ({ navigate }) => 
             <div className="space-y-2.5" role="radiogroup" aria-label={tr('Mode de remise', 'How to receive it')}>
               {settings.deliveryZones.map((z) => {
                 const on = z.id === zone.id;
-                return <button key={z.id} type="button" role="radio" aria-checked={on} onClick={() => { set({ zoneId: z.id, address: z.id === d.zoneId ? d.address : '' }); setErr((x) => ({ ...x, address: '' })); }} className={cx('w-full min-h-13 px-4 rounded-xl border flex items-center gap-3 text-left text-sm font-bold', on ? 'border-jeemko-navy dark:border-jeemko-yellow soft' : 'line-strong')}><Radio on={on} /><span className="flex-1">{zoneLabel(z, lang)}</span><span className="tabular-nums whitespace-nowrap">{feeText(z.fee, tr)}</span></button>;
+                return <button key={z.id} type="button" role="radio" aria-checked={on} onClick={() => { set({ zoneId: z.id, address: z.fee > 0 && !(z.id === settings.deliveryZones[1]?.id ? REGIONS : DISTRICTS).includes(d.address) ? '' : d.address }); setErr((x) => ({ ...x, address: '' })); }} className={cx('w-full min-h-13 px-4 rounded-xl border flex items-center gap-3 text-left text-sm font-bold', on ? 'border-jeemko-navy dark:border-jeemko-yellow soft' : 'line-strong')}><Radio on={on} /><span className="flex-1">{zoneLabel(z, lang)}</span><span className="tabular-nums whitespace-nowrap">{feeText(z.fee, tr)}</span></button>;
               })}
             </div>
           </Card>
           <Card className="p-5 sm:p-6 grid sm:grid-cols-2 gap-4">
-            <Field label={tr('Nom complet *', 'Full name *')} error={err.name}><Input autoComplete="name" value={d.name} onChange={(e) => set({ name: e.target.value })} placeholder="Awa Diop" /></Field>
-            <Field label={tr('Téléphone (+221) *', 'Phone (+221) *')} error={err.phone}><Input type="tel" inputMode="tel" autoComplete="tel-national" value={d.phone} onChange={(e) => set({ phone: e.target.value })} placeholder="77 000 11 22" /></Field>
-            {!pickup && <Field label={places === REGIONS ? tr('Région *', 'Region *') : tr('Quartier *', 'District *')} error={err.address}><Select value={d.address} onChange={(e) => set({ address: e.target.value })}><option value="">{tr('Choisir…', 'Choose…')}</option>{places.map((x) => <option key={x} value={x}>{x}</option>)}</Select></Field>}
+            <Field label={tr('Nom complet *', 'Full name *')} error={err.name}><Input autoComplete="name" value={d.name} onChange={(e) => { set({ name: e.target.value }); setErr((x) => ({ ...x, name: '' })); }} placeholder="Awa Diop" /></Field>
+            <Field label={tr('Téléphone (+221) *', 'Phone (+221) *')} error={err.phone}><Input type="tel" inputMode="tel" autoComplete="tel-national" value={d.phone} onChange={(e) => { set({ phone: e.target.value }); setErr((x) => ({ ...x, phone: '' })); }} placeholder="77 000 11 22" /></Field>
+            {!pickup && <Field label={places === REGIONS ? tr('Région *', 'Region *') : tr('Quartier *', 'District *')} error={err.address}><Select value={d.address} onChange={(e) => { set({ address: e.target.value }); setErr((x) => ({ ...x, address: '' })); }}><option value="">{tr('Choisir…', 'Choose…')}</option>{places.map((x) => <option key={x} value={x}>{x}</option>)}</Select></Field>}
             {!pickup && <Field label={tr('Point de repère (pour le livreur)', 'Landmark (for the courier)')}><Input value={d.landmark} onChange={(e) => set({ landmark: e.target.value })} placeholder={tr('Ex. près de la pharmacie', 'E.g. near the pharmacy')} /></Field>}
             {pickup && <p className="sm:col-span-2 text-sm ink-2">{tr('Retrait à l’atelier', 'Pickup at the workshop')} : <strong>{settings.pickupAddress}</strong></p>}
             <div className="sm:col-span-2">
@@ -219,6 +219,12 @@ export const PaymentStatePage: React.FC<{ params: Record<string, string>; naviga
   const state = params.state;
   const once = useRef(false);
   const [left, setLeft] = useState(180);
+  const [phase, setPhase] = useState<'wait' | 'checking' | 'pending'>('wait');
+  const [sim, setSim] = useState<'ok' | 'pending' | 'fail'>('ok');
+  const phaseRef = useRef(phase);
+  phaseRef.current = phase;
+  const timer = useRef(0);
+  useEffect(() => () => window.clearTimeout(timer.current), []);
   const nav = useRef(navigate);
   nav.current = navigate;
   useEffect(() => {
@@ -228,7 +234,7 @@ export const PaymentStatePage: React.FC<{ params: Record<string, string>; naviga
     const id = window.setInterval(() => {
       const s = Math.max(0, Math.round((end - Date.now()) / 1000));
       setLeft(s);
-      if (s === 0 && !once.current) nav.current('payment-state', { state: 'expire', m: method, ...extra });
+      if (s === 0 && !once.current && phaseRef.current !== 'checking') nav.current('payment-state', { state: 'expire', m: method, ...extra });
     }, 1000);
     return () => window.clearInterval(id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -272,12 +278,33 @@ export const PaymentStatePage: React.FC<{ params: Record<string, string>; naviga
       </StateCard>
     );
   }
+  const checking = phase === 'checking';
+  const verify = () => {
+    if (once.current || checking) return;
+    setPhase('checking');
+    timer.current = window.setTimeout(() => {
+      if (sim === 'ok') return place('sent');
+      if (sim === 'fail') return navigate('payment-state', { state: 'echec', m: method, ...extra });
+      setPhase('pending');
+    }, 1400);
+  };
+  const brand = paymentMethodLabel(method);
+  const view = checking
+    ? { icon: LoaderCircle, title: tr('Vérification en cours', 'Checking'), text: tr(`Nous cherchons la réponse de ${brand}.`, `We are looking for ${brand}’s answer.`) }
+    : phase === 'pending'
+      ? { icon: Hourglass, title: tr('Toujours en attente', 'Still pending'), text: tr(`${brand} n’a pas encore répondu. Validez la demande sur votre téléphone, puis vérifiez à nouveau.`, `${brand} has not answered yet. Approve the request on your phone, then check again.`) }
+      : { icon: Hourglass, title: tr('Paiement en attente', 'Payment pending'), text: tr('Validez la demande sur votre téléphone, puis touchez « J’ai validé ».', 'Approve the request on your phone, then tap “I approved it”.') };
   return (
-    <StateCard icon={Hourglass} tone="warn" title={tr('Paiement en attente', 'Payment pending')} text={tr('Validez la demande sur votre téléphone. Cette page se met à jour toute seule.', 'Approve the request on your phone. This page updates by itself.')}>
-      <p className="text-sm font-bold tabular-nums flex items-center justify-center gap-2.5"><PaymentBadge method={method} size="sm" />{paymentMethodLabel(method)} · {formatFcfa(amount)} · {Math.floor(left / 60)}:{String(left % 60).padStart(2, '0')}</p>
-      <Btn full size="lg" onClick={() => place('sent')}>{tr('J’ai validé', 'I approved it')}</Btn>
-      <Btn full size="lg" tone="outline" onClick={other}>{tr('Changer de moyen', 'Change method')}</Btn>
-      <p className="text-xs ink-3 mt-2">{tr('Paiement simulé : aucun argent n’est débité et aucune demande n’arrive sur votre téléphone.', 'Simulated payment: no money is taken and no request reaches your phone.')} <button type="button" className="underline underline-offset-2 font-semibold" onClick={() => navigate('payment-state', { state: 'echec', m: method, ...extra })}>{tr('Simuler un échec', 'Simulate a failure')}</button></p>
+    <StateCard {...view} tone="warn" spin={checking} live={phase}>
+      <p className="text-sm font-bold tabular-nums flex items-center justify-center gap-2.5"><PaymentBadge method={method} size="sm" />{brand} · {formatFcfa(amount)} · {Math.floor(left / 60)}:{String(left % 60).padStart(2, '0')}</p>
+      <Btn full size="lg" busy={checking} onClick={verify}>{checking ? tr('Vérification en cours', 'Checking') : phase === 'pending' ? tr('Vérifier à nouveau', 'Check again') : tr('J’ai validé', 'I approved it')}</Btn>
+      <Btn full size="lg" tone="outline" disabled={checking} onClick={other}>{tr('Changer de moyen', 'Change method')}</Btn>
+      <div className="border-t line mt-3 pt-4">
+        <p className="text-xs ink-3">{tr('Paiement simulé : aucun argent n’est débité et aucune demande n’arrive sur votre téléphone. Réponse à essayer :', 'Simulated payment: no money is taken and no request reaches your phone. Answer to try:')}</p>
+        <div className="flex flex-wrap justify-center gap-2 mt-2.5" role="group" aria-label={tr('Réponse simulée', 'Simulated answer')}>
+          {([['ok', tr('Reçu', 'Received')], ['pending', tr('Toujours en attente', 'Still pending')], ['fail', tr('Échec', 'Failed')]] as ['ok' | 'pending' | 'fail', string][]).map(([id, l]) => <Chip key={id} on={sim === id} disabled={checking} onClick={() => setSim(id)}>{l}</Chip>)}
+        </div>
+      </div>
     </StateCard>
   );
 };
@@ -289,13 +316,18 @@ export const ConfirmationPage: React.FC<{ code: string; navigate: Navigate }> = 
   const tr = useTr();
   const o = orders.find((x) => x.code === code);
   if (!o) return <NotFoundPage navigate={navigate} />;
+  const lost = !isOnDelivery(o) && o.paymentStatus === 'deposit_unpaid';
+  const checked = o.paymentStatus === 'deposit_paid' || o.paymentStatus === 'paid';
   return (
     <div className="px-4 pt-8 sm:pt-12 pb-8">
       <Card className="max-w-[40rem] mx-auto px-5 sm:px-10 py-10 text-center">
-        <span className="w-16 h-16 rounded-full mx-auto flex items-center justify-center bg-emerald-100 text-[#007A55] dark:bg-emerald-950 dark:text-[#00D492]"><CircleCheck className="w-8 h-8" /></span>
+        <span className={cx('w-16 h-16 rounded-full mx-auto flex items-center justify-center', lost ? 'bg-red-50 accent dark:bg-red-950/40' : 'bg-emerald-100 text-[#007A55] dark:bg-emerald-950 dark:text-[#00D492]')}>{lost ? <CircleX className="w-8 h-8" /> : <CircleCheck className="w-8 h-8" />}</span>
         <p className="text-sm font-bold accent mt-5">{o.code}</p>
-        <h1 className="font-display text-[1.75rem] sm:text-[1.875rem] leading-tight font-extrabold">{tr('Merci ! Commande reçue', 'Thank you! Order received')}</h1>
-        <p className="ink-2 text-sm mt-2">{isOnDelivery(o) ? tr('Vous payez à la livraison. L’atelier valide votre commande.', 'You pay on delivery. The workshop is checking your order.') : tr('Votre acompte est en cours de vérification par l’atelier.', 'The workshop is checking your deposit.')}</p>
+        <h1 className="font-display text-[1.75rem] sm:text-[1.875rem] leading-tight font-extrabold">{lost ? tr('Acompte à renvoyer', 'Send the deposit again') : tr('Merci ! Commande reçue', 'Thank you! Order received')}</h1>
+        <div key={o.paymentStatus} className="animate-jeemko-swap" role="status">
+          <div className="mt-3"><Badge tone={lost ? 'late' : checked ? 'ok' : isOnDelivery(o) ? 'neutral' : 'warn'}>{isOnDelivery(o) ? tr('Paiement à la livraison', 'Pay on delivery') : lost ? tr('Acompte introuvable', 'Deposit not found') : checked ? tr('Acompte vérifié', 'Deposit checked') : tr('Acompte à vérifier', 'Deposit to check')}</Badge></div>
+          <p className="ink-2 text-sm mt-2.5">{lost ? tr('L’atelier n’a pas retrouvé votre acompte. Relancez le paiement ou écrivez-nous.', 'The workshop could not find your deposit. Pay again or write to us.') : checked ? tr('L’atelier a bien reçu votre acompte.', 'The workshop has received your deposit.') : isOnDelivery(o) ? tr('Vous payez à la livraison. L’atelier valide votre commande.', 'You pay on delivery. The workshop is checking your order.') : tr('Votre acompte est en cours de vérification par l’atelier.', 'The workshop is checking your deposit.')}</p>
+        </div>
         <div className="flex justify-center mt-6"><QrCodeSvg value={trackingUrl(o.code)} size={132} /></div>
         <p className="text-xs ink-3 mt-2">{tr('Scannez pour retrouver votre suivi', 'Scan to find your tracking page')}</p>
         <div className="soft border line rounded-xl p-4 mt-6 space-y-2 text-left">
@@ -305,7 +337,8 @@ export const ConfirmationPage: React.FC<{ code: string; navigate: Navigate }> = 
           <Row label={tr('Date prévue', 'Expected')}>{trData(o.dueDate, lang)}</Row>
         </div>
         <div className="flex flex-col sm:flex-row sm:flex-wrap justify-center gap-3 mt-6">
-          <Btn size="lg" onClick={() => navigate('track-detail', { code: o.code })}>{tr('Suivre ma commande', 'Track my order')}</Btn>
+          {lost && <Btn size="lg" onClick={() => navigate('payment', { commande: o.code })}>{tr('Payer l’acompte', 'Pay the deposit')}</Btn>}
+          <Btn size="lg" tone={lost ? 'outline' : 'primary'} onClick={() => navigate('track-detail', { code: o.code })}>{tr('Suivre ma commande', 'Track my order')}</Btn>
           <Btn size="lg" tone="outline" onClick={() => navigate('catalog')}>{tr('Revenir au catalogue', 'Back to catalog')}</Btn>
           <Btn size="lg" tone="outline" icon={FileText} onClick={() => navigate('receipt', { code: o.code })}>{tr('Télécharger le reçu', 'Download the receipt')}</Btn>
         </div>

@@ -36,6 +36,7 @@ const EXACT: Record<string, string> = {
   'Aujourd’hui': 'Today',
   'Acompte confirmé ! Votre commande est validée.': 'Deposit confirmed! Your order is approved.',
   'Votre commande est intégralement réglée. Merci !': 'Your order is fully paid. Thank you!',
+  'Acompte introuvable. Relancez le paiement ou écrivez à l’atelier.': 'Deposit not found. Pay again or write to the workshop.',
   'Le statut de paiement de votre commande a été mis à jour.': 'Your order’s payment status has changed.',
   'Consultez votre lien de suivi pour voir l’avancement en direct.': 'Open your tracking page to see live progress.',
   'L’atelier vérifie votre acompte et votre personnalisation.': 'The workshop is checking your deposit and your design.',

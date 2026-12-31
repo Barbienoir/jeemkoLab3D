@@ -1,5 +1,5 @@
 import React, { useEffect, useRef } from 'react';
-import { ArrowLeft, Check, ChevronDown, ChevronLeft, ChevronRight, X } from 'lucide-react';
+import { ArrowLeft, Check, ChevronDown, ChevronLeft, ChevronRight, LoaderCircle, X } from 'lucide-react';
 import { useStore } from '../../context/StoreContext';
 
 type Icon = React.ElementType<{ className?: string }>;
@@ -33,21 +33,23 @@ interface BtnProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
   iconRight?: Icon;
   full?: boolean;
   href?: string;
+  /** Action en cours : le bouton répond tout de suite et ne peut pas être pressé deux fois. */
+  busy?: boolean;
 }
-export const Btn: React.FC<BtnProps> = ({ tone = 'primary', size = 'md', icon: I, iconRight: R, full, href, className, children, ...rest }) => {
+export const Btn: React.FC<BtnProps> = ({ tone = 'primary', size = 'md', icon: I, iconRight: R, full, href, busy, className, children, ...rest }) => {
   const cls = cx(
     'inline-flex items-center justify-center gap-2 font-bold leading-tight py-2 transition-colors active:scale-[0.99] disabled:opacity-45 disabled:pointer-events-none text-center',
     TONES[tone], SIZES[size], full && 'w-full', className,
   );
   const inner = (
     <>
-      {I && <I className="w-[1.125rem] h-[1.125rem] shrink-0" />}
+      {busy ? <LoaderCircle className="w-[1.125rem] h-[1.125rem] shrink-0 animate-spin" /> : I && <I className="w-[1.125rem] h-[1.125rem] shrink-0" />}
       {children}
       {R && <R className="w-[1.125rem] h-[1.125rem] shrink-0" />}
     </>
   );
   if (href) return <a href={href} target="_blank" rel="noreferrer" className={cls}>{inner}</a>;
-  return <button type="button" className={cls} {...rest}>{inner}</button>;
+  return <button type="button" className={cls} {...rest} disabled={busy || rest.disabled} aria-busy={busy || undefined}>{inner}</button>;
 };
 
 export const IconBtn: React.FC<React.ButtonHTMLAttributes<HTMLButtonElement> & { icon: Icon; label: string }> = ({ icon: I, label, className, ...rest }) => (
@@ -176,14 +178,15 @@ const STATE_TONE = {
   warn: 'bg-amber-50 text-[#B45309] dark:bg-slate-800 dark:text-[#FFB900]',
   error: 'bg-red-50 text-jeemko-red dark:bg-red-950/60 dark:text-[#F0756B]',
 };
-export const StateCard: React.FC<{ icon: Icon; tone?: keyof typeof STATE_TONE; title: string; text: string; children?: React.ReactNode }> = ({ icon: I, tone = 'warn', title, text, children }) => (
+export const StateCard: React.FC<{ icon: Icon; tone?: keyof typeof STATE_TONE; title: string; text: string; children?: React.ReactNode; badge?: React.ReactNode; spin?: boolean; live?: string }> = ({ icon: I, tone = 'warn', title, text, children, badge, spin, live }) => (
   <div className="px-4 pt-8 pb-14">
-    <Card className="max-w-[32.5rem] mx-auto px-5 sm:px-12 py-12 text-center">
+    <Card className="max-w-[32.5rem] mx-auto px-5 sm:px-12 py-12 text-center"><div key={live} className={live ? 'animate-jeemko-swap' : undefined} role={live ? 'status' : undefined}>
       <span className={cx('w-[5.25rem] h-[5.25rem] rounded-full mx-auto flex items-center justify-center', STATE_TONE[tone])}>
-        <I className="w-10 h-10" />
+        <I className={cx('w-10 h-10', spin && 'animate-spin')} />
       </span>
+      {badge && <div className="mt-4">{badge}</div>}
       <h1 className="font-display text-[1.625rem] leading-tight font-extrabold ink mt-5">{title}</h1>
-      <p className="ink-2 text-[1rem] mt-3 leading-relaxed">{text}</p>
+      <p className="ink-2 text-[1rem] mt-3 leading-relaxed">{text}</p></div>
       {children && <div className="mt-6 flex flex-col gap-2.5 max-w-[20rem] mx-auto">{children}</div>}
     </Card>
   </div>

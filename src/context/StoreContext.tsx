@@ -584,6 +584,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             ...o,
             paymentStatus: payload.paymentStatus,
             paymentMethod: payload.paymentMethod,
+            depositNotFound: payload.paymentStatus === 'deposit_unpaid',
             paidAmount,
             remainingBalance,
             productionStatus,
@@ -609,16 +610,17 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
               ? 'Acompte confirmé ! Votre commande est validée.'
               : payload.paymentStatus === 'paid'
                 ? 'Votre commande est intégralement réglée. Merci !'
-                : 'Le statut de paiement de votre commande a été mis à jour.',
+                : payload.paymentStatus === 'deposit_unpaid'
+                  ? 'Acompte introuvable. Relancez le paiement ou écrivez à l’atelier.'
+                  : 'Le statut de paiement de votre commande a été mis à jour.',
           createdAt: now,
           read: false,
           link: { space: 'client', view: 'track-detail', entityId: orderCode },
         };
         return { ...prev, orders, notifications: [notif, ...prev.notifications] };
       });
-      pushToast('Modifications enregistrées');
     },
-    [pushToast],
+    [],
   );
 
   const updateOrderStatuses = useCallback(
@@ -1018,6 +1020,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
                 ...o,
                 paymentMethod: method,
                 paymentStatus: 'to_verify' as const,
+                depositNotFound: false,
                 history: [
                   { id: `h-${Date.now()}`, text: `Acompte de ${formatFcfa(o.depositRequired)} envoyé par ${label} (simulé)`, actor: 'client' as const, timestamp: now },
                   ...o.history,

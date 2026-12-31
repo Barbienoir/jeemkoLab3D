@@ -396,7 +396,7 @@
 }
 
 .animate-jeemko-page {
-  animation: jeemko-page-enter 0.32s cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: jeemko-page-enter 0.2s cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
 .animate-jeemko-motif-drift {
@@ -559,3 +559,12 @@
 @keyframes jeemko-shimmer { 0% { opacity: 0.55; } 50% { opacity: 1; } 100% { opacity: 0.55; } }
 .animate-jeemko-shimmer { animation: jeemko-shimmer 1.3s ease-in-out infinite; }
 @media (prefers-reduced-motion: reduce) { .animate-jeemko-shimmer { animation: none; } }
+
+/* Retours courts : seule la zone qui change bouge */
+@keyframes jeemko-swap { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.animate-jeemko-swap { animation: jeemko-swap 180ms ease-out both; }
+@media (prefers-reduced-motion: reduce) {
+  .animate-jeemko-swap { animation: none; }
+  *, *::before, *::after { transition-duration: 1ms !important; scroll-behavior: auto !important; }
+  .animate-spin, .animate-pulse { animation-duration: 3s; }
+}

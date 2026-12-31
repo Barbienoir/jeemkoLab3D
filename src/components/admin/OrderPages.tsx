@@ -1,4 +1,4 @@
-import React, { lazy, Suspense, useState } from 'react';
+import React, { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { AlertTriangle, Archive, ArrowDownNarrowWide, ArrowLeft, ArrowRight, Box, Check, CircleCheck, CircleX, Columns3, ExternalLink, List, MessageCircle, Printer, SearchX, Send, SlidersHorizontal, Wallet } from 'lucide-react';
 import { useStore } from '../../context/StoreContext';
 import { trData } from '../../i18n/dynamic';
@@ -12,19 +12,39 @@ const Viewer3D = lazy(() => import('../studio/Viewer3D').then((m) => ({ default:
 const stage = (o: Order) => (o.deliveryStatus === 'delivered' ? 5 : ['to_validate', 'to_launch', 'printing', 'quality_check', 'ready'].indexOf(o.productionStatus));
 
 /* ---------------------------------------------------------------- Fenêtre « Vérifier l’acompte » */
+type Found = 'deposit_paid' | 'paid' | 'deposit_unpaid';
 export const DepositDialog: React.FC<{ o: Order | null; onClose: () => void }> = ({ o, onClose }) => {
-  const { verifyDeposit } = useStore();
+  const { verifyDeposit, advanceOrderWorkflow, lang } = useStore();
   const tr = useTr();
+  const next = useNext();
+  const [busy, setBusy] = useState<Found | null>(null);
+  const [done, setDone] = useState<Found | null>(null);
+  const timer = useRef(0);
+  const code = o?.code;
+  useEffect(() => { setBusy(null); setDone(null); return () => window.clearTimeout(timer.current); }, [code]);
   if (!o) return null;
   const full = o.paymentStatus === 'deposit_paid' || (o.depositRequired === 0 && o.paymentStatus !== 'paid');
   const amount = full ? o.remainingBalance : o.depositRequired;
   const method = o.paymentMethod === 'card_soon' ? 'cash' : o.paymentMethod;
-  const done = (s: 'deposit_paid' | 'paid' | 'deposit_unpaid') => { verifyDeposit(o.code, { paymentStatus: s, paymentMethod: method }); onClose(); };
+  const run = (s: Found) => { if (busy) return; setBusy(s); timer.current = window.setTimeout(() => { verifyDeposit(o.code, { paymentStatus: s, paymentMethod: method }); setBusy(null); setDone(s); }, 600); };
+  const first = o.customerName.split(' ')[0];
+  if (done) {
+    const n = next(o);
+    const lost = done === 'deposit_unpaid';
+    const go = n && !n.pay;
+    return (
+      <Dialog open onClose={onClose} danger={lost} icon={lost ? CircleX : CircleCheck} title={lost ? tr('Paiement introuvable', 'Payment not found') : done === 'paid' ? tr('Solde encaissé', 'Balance collected') : tr('Acompte vérifié', 'Deposit checked')} text={lost ? tr(`${o.customerName} voit maintenant que l’acompte est à renvoyer.`, `${o.customerName} can now see that the deposit must be sent again.`) : undefined}>
+        <div className="soft border line rounded-xl px-3.5 py-3 flex items-center justify-between gap-3 animate-jeemko-swap" role="status"><span className="text-sm font-bold">{o.code}<span className="block text-xs ink-3 font-medium">{productionStatusLabel(o.productionStatus, lang)}</span></span><Badge tone={lost ? 'late' : 'ok'}>{lost ? tr('Acompte introuvable', 'Deposit not found') : paymentStatusLabel(o.paymentStatus, lang)}</Badge></div>
+        {lost ? <Btn full tone="whatsapp" icon={MessageCircle} href={buildWhatsappUrl(o.customerPhone, tr(`Bonjour ${first}, nous n’avons pas retrouvé l’acompte de votre commande ${o.code}. Pouvez-vous vérifier votre paiement ?`, `Hello ${first}, we could not find the deposit for your order ${o.code}. Can you check your payment?`))}>{tr('Prévenir sur WhatsApp', 'Tell them on WhatsApp')}</Btn> : go && <Btn full iconRight={ArrowRight} onClick={() => { advanceOrderWorkflow(o.code); onClose(); }}>{n.label.charAt(0).toUpperCase() + n.label.slice(1)}</Btn>}
+        <Btn full tone="outline" onClick={onClose}>{tr('Fermer', 'Close')}</Btn>
+      </Dialog>
+    );
+  }
   return (
     <Dialog open onClose={onClose} icon={Wallet} title={full ? tr('Encaisser le solde', 'Collect the balance') : tr('Vérifier l’acompte', 'Check the deposit')} text={full ? tr(`${formatFcfa(amount)} à recevoir de ${o.customerName}.`, `${formatFcfa(amount)} to collect from ${o.customerName}.`) : o.paymentStatus === 'to_verify' ? tr(`${paymentMethodLabel(method)} · ${formatFcfa(amount)} annoncés par ${o.customerName}.`, `${paymentMethodLabel(method)} · ${formatFcfa(amount)} reported by ${o.customerName}.`) : tr(`${formatFcfa(amount)} attendus de ${o.customerName}.`, `${formatFcfa(amount)} expected from ${o.customerName}.`)}>
-      <Btn full icon={Check} onClick={() => done(full ? 'paid' : 'deposit_paid')}>{tr('Marquer comme payé', 'Mark as paid')}</Btn>
-      {!full && <Btn full tone="outline" onClick={() => done('deposit_unpaid')}>{tr('Paiement introuvable', 'Payment not found')}</Btn>}
-      {full && <Btn full tone="outline" onClick={onClose}>{tr('Plus tard', 'Later')}</Btn>}
+      <Btn full icon={Check} busy={!!busy && busy !== 'deposit_unpaid'} disabled={!!busy} onClick={() => run(full ? 'paid' : 'deposit_paid')}>{busy && busy !== 'deposit_unpaid' ? tr('Vérification en cours', 'Checking') : tr('Marquer comme payé', 'Mark as paid')}</Btn>
+      {!full && <Btn full tone="outline" busy={busy === 'deposit_unpaid'} disabled={!!busy} onClick={() => run('deposit_unpaid')}>{busy === 'deposit_unpaid' ? tr('Vérification en cours', 'Checking') : tr('Paiement introuvable', 'Payment not found')}</Btn>}
+      {full && <Btn full tone="outline" disabled={!!busy} onClick={onClose}>{tr('Plus tard', 'Later')}</Btn>}
       <p className="text-xs ink-3">{tr('Prototype : vérifiez dans votre application, aucun paiement n’est lu automatiquement.', 'Prototype: check in your app, no payment is read automatically.')}</p>
     </Dialog>
   );
@@ -156,9 +176,9 @@ export const OrderPage: React.FC<{ code: string; navigate: NavigateAdmin; openRe
     <Wrap className="space-y-5">
       <div className="flex items-center gap-3"><button type="button" onClick={() => navigate('orders')} aria-label={tr('Retour aux commandes', 'Back to orders')} className="w-10 h-10 rounded-xl surface border line-strong inline-flex items-center justify-center shrink-0"><ArrowLeft className="w-4 h-4" /></button><div className="flex-1 min-w-0"><p className="text-xs font-bold ink-2">{o.code} · {trData(o.createdAt, lang)}{o.archived && ` · ${tr('Archivée', 'Archived')}`}</p><h1 className="font-display text-[1.5rem] font-extrabold leading-tight">{o.customerName}</h1></div><Btn tone="outline" size="sm" icon={ExternalLink} className="!min-h-10" onClick={() => openReceipt(o.code)}>{tr('Reçu', 'Receipt')}</Btn></div>
       <Card className="p-5 sm:p-6">
-        <div className="flex justify-between gap-3"><h2 className="font-display text-[1.1875rem] font-extrabold">{cancelled ? tr('Annulée', 'Cancelled') : at === 5 ? tr('Livrée', 'Delivered') : productionStatusLabel(o.productionStatus, lang)}{isLate(o) && <span className="accent text-sm ml-2.5">{tr('En retard', 'Late')}</span>}</h2><span className="text-xs font-semibold ink-2">{tr('Étape', 'Step')} {at + 1} {tr('sur', 'of')} 6</span></div>
-        <div className="grid grid-cols-6 gap-1.5 my-3.5">{[0, 1, 2, 3, 4, 5].map((i) => <span key={i} className={cx('h-1.5 rounded-full', i <= at && !cancelled ? 'bg-jeemko-yellow' : 'bg-slate-200 dark:bg-slate-700')} />)}</div>
-        <p className="text-sm flex flex-wrap gap-x-6 gap-y-1"><span><span className="ink-3">{tr('Paiement', 'Payment')}</span> <strong>{o.depositRequired === 0 && o.paymentStatus === 'deposit_unpaid' ? tr('À la livraison', 'On delivery') : paymentStatusLabel(o.paymentStatus, lang)}</strong></span><span><span className="ink-3">{tr('Livraison', 'Delivery')}</span> <strong>{deliveryStatusLabel(o.deliveryStatus, lang)}</strong></span></p>
+        <div className="flex justify-between gap-3"><h2 className="font-display text-[1.1875rem] font-extrabold">{cancelled ? tr('Annulée', 'Cancelled') : <span key={at} className="inline-block animate-jeemko-swap">{at === 5 ? tr('Livrée', 'Delivered') : productionStatusLabel(o.productionStatus, lang)}</span>}{isLate(o) && <span className="accent text-sm ml-2.5">{tr('En retard', 'Late')}</span>}</h2><span className="text-xs font-semibold ink-2">{tr('Étape', 'Step')} {at + 1} {tr('sur', 'of')} 6</span></div>
+        <div className="grid grid-cols-6 gap-1.5 my-3.5">{[0, 1, 2, 3, 4, 5].map((i) => <span key={i} className={cx('h-1.5 rounded-full transition-colors duration-200', i <= at && !cancelled ? 'bg-jeemko-yellow' : 'bg-slate-200 dark:bg-slate-700')} />)}</div>
+        <p className="text-sm flex flex-wrap gap-x-6 gap-y-1"><span><span className="ink-3">{tr('Paiement', 'Payment')}</span> <strong key={o.paymentStatus} className="inline-block animate-jeemko-swap">{o.depositRequired === 0 && o.paymentStatus === 'deposit_unpaid' ? tr('À la livraison', 'On delivery') : paymentStatusLabel(o.paymentStatus, lang)}</strong></span><span><span className="ink-3">{tr('Livraison', 'Delivery')}</span> <strong key={o.deliveryStatus} className="inline-block animate-jeemko-swap">{deliveryStatusLabel(o.deliveryStatus, lang)}</strong></span></p>
         {!cancelled && <div className="flex flex-wrap gap-2.5 mt-4">{n && <Btn size="lg" iconRight={ArrowRight} className="!text-sm" onClick={() => (n.pay ? setDlg('pay') : advanceOrderWorkflow(o.code))}>{tr('Étape suivante', 'Next step')} : {n.label}</Btn>}{at > 0 && at < 5 && <Btn size="lg" tone="outline" className="!text-sm" onClick={() => { setStatus(o.productionStatus); setDlg('status'); }}>{tr('Modifier le statut', 'Change status')}</Btn>}</div>}
       </Card>
       <div className="grid lg:grid-cols-[1.42fr_1fr] gap-5 items-start">

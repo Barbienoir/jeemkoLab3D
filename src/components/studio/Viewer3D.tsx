@@ -247,6 +247,21 @@ function createTextTexture(
   return texture;
 }
 
+/** Transition courte, immédiate si la personne a demandé moins de mouvement. */
+function tween(ms: number, step: (k: number) => void): () => void {
+  let raf = 0;
+  if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) { step(1); return () => undefined; }
+  const t0 = performance.now();
+  const run = (t: number) => {
+    const k = Math.min(1, Math.max(0, (t - t0) / ms));
+    step(1 - (1 - k) ** 3);
+    if (k < 1) raf = window.requestAnimationFrame(run);
+  };
+  step(0);
+  raf = window.requestAnimationFrame(run);
+  return () => window.cancelAnimationFrame(raf);
+}
+
 function makeExtrudeGeo(shape: THREE.Shape, depth: number, bevel = 0.08) {
   return new THREE.ExtrudeGeometry(shape, {
     depth,
@@ -776,6 +791,7 @@ export const Viewer3D: React.FC<Viewer3DProps> = ({
 
   const controlsRef = useRef<OrbitControls | null>(null);
   const cameraRef = useRef<THREE.PerspectiveCamera | null>(null);
+  const lastColorRef = useRef<THREE.Color | null>(null);
   const modelRootRef = useRef<THREE.Group | null>(null);
   const rendererRef = useRef<THREE.WebGLRenderer | null>(null);
   const sceneRef = useRef<THREE.Scene | null>(null);
@@ -1059,7 +1075,13 @@ export const Viewer3D: React.FC<Viewer3DProps> = ({
     }
 
     modelRoot.add(meshGroup);
+    // La couleur glisse vers la nouvelle teinte, le reste ne bouge pas
+    const target = mainMat.color.clone();
+    const from = lastColorRef.current;
+    lastColorRef.current = target.clone();
+    if (from && !from.equals(target)) return tween(200, (k) => { mainMat.color.copy(from).lerp(target, k); requestRenderRef.current(); });
     requestRenderRef.current();
+    return undefined;
   }, [modelKind, colorHex, fontsReady, text, textColorHex, fontStyle, reliefStyle, finish, size, logoPreset, customLogoImg, stlBuffer]);
 
   useEffect(() => {
@@ -1075,10 +1097,20 @@ export const Viewer3D: React.FC<Viewer3DProps> = ({
     if (!cam || !ctrl || !root) return;
     root.rotation.y = 0;
     const pos = { front: [0, 1.85, 5.1], back: [0, 1.85, -5.1], side: [5.1, 1.85, 0.01] }[view.kind];
-    cam.position.set(pos[0], pos[1], pos[2]);
     ctrl.target.set(0, 1.05, 0);
-    ctrl.update();
-    requestRenderRef.current();
+    // Tour court autour de l'objet, à hauteur constante
+    const a0 = Math.atan2(cam.position.x, cam.position.z);
+    let d = Math.atan2(pos[0], pos[2]) - a0;
+    if (d > Math.PI) d -= 2 * Math.PI;
+    if (d < -Math.PI) d += 2 * Math.PI;
+    const r0 = Math.hypot(cam.position.x, cam.position.z);
+    const y0 = cam.position.y;
+    return tween(220, (k) => {
+      const r = r0 + (5.1 - r0) * k;
+      cam.position.set(Math.sin(a0 + d * k) * r, y0 + (pos[1] - y0) * k, Math.cos(a0 + d * k) * r);
+      ctrl.update();
+      requestRenderRef.current();
+    });
   }, [view?.n]);
 
   const setFrontView = () => {

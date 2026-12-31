@@ -27,7 +27,7 @@ export const CustomPage: React.FC<{ params: Record<string, string>; navigate: Na
   const [wish, setWish] = useState('');
   const [photo, setPhoto] = useState<{ url: string; name: string } | null>(null);
   const [stl, setStl] = useState<{ id: string; name: string; buffer: ArrayBuffer; r: StlAnalysisResult } | null>(null);
-  const [stlState, setStlState] = useState<'idle' | 'reading' | 'refused'>('idle');
+  const [stlState, setStlState] = useState<'idle' | 'reading' | 'analysing' | 'refused'>('idle');
   const [progress, setProgress] = useState(0);
   const [err, setErr] = useState<Record<string, string>>({});
   const [sent, setSent] = useState<string | null>(null);
@@ -65,11 +65,17 @@ export const CustomPage: React.FC<{ params: Record<string, string>; navigate: Na
     setErr((e) => ({ ...e, file: '' }));
     if (!/\.stl$/i.test(file.name) || file.size > settings.limits.maxStlMb * 1048576) return setStlState('refused');
     setStlState('reading');
-    setProgress(10);
+    setProgress(0);
     try {
       const parser = import('../studio/stlParser');
-      const buffer = await file.arrayBuffer();
-      setProgress(60);
+      const buffer = await new Promise<ArrayBuffer>((ok, ko) => {
+        const fr = new FileReader();
+        fr.onprogress = (e) => { if (e.lengthComputable) setProgress(Math.round((e.loaded / e.total) * 100)); };
+        fr.onload = () => ok(fr.result as ArrayBuffer);
+        fr.onerror = () => ko(fr.error);
+        fr.readAsArrayBuffer(file);
+      });
+      setStlState('analysing');
       const { analyzeStlBuffer } = await parser;
       await new Promise((r) => window.setTimeout(r, 350));
       const r = analyzeStlBuffer(buffer, settings.pricing);
@@ -163,8 +169,8 @@ export const CustomPage: React.FC<{ params: Record<string, string>; navigate: Na
           {tab === 'stl' && (
             <div>
               <input ref={stlRef} type="file" accept=".stl" className="sr-only" tabIndex={-1} aria-label={tr('Choisir un fichier 3D', 'Choose a 3D file')} onChange={(e) => { void pickStl(e.target.files?.[0]); e.target.value = ''; }} />
-              {stlState === 'reading' ? (
-                <div className={drop} role="status"><LoaderCircle className="w-8 h-8 mx-auto animate-spin warn" /><p className="text-sm font-bold mt-2.5">{tr('Analyse du fichier…', 'Checking the file…')} {progress} %</p><div className="h-2 rounded-full bg-slate-200 dark:bg-slate-700 mt-3 max-w-xs mx-auto overflow-hidden"><div className="h-full bg-jeemko-yellow transition-all" style={{ width: `${progress}%` }} /></div></div>
+              {stlState === 'reading' || stlState === 'analysing' ? (
+                <div className={drop} role="status"><LoaderCircle className="w-8 h-8 mx-auto animate-spin warn" /><p className="text-sm font-bold mt-2.5">{stlState === 'reading' ? `${tr('Lecture du fichier', 'Reading the file')} · ${progress} %` : tr('Analyse de la pièce…', 'Checking the piece…')}</p>{stlState === 'reading' && <div className="h-2 rounded-full bg-slate-200 dark:bg-slate-700 mt-3 max-w-xs mx-auto overflow-hidden"><div className="h-full bg-jeemko-yellow transition-all" style={{ width: `${progress}%` }} /></div>}</div>
               ) : stlState === 'refused' ? (
                 <div className={cx(drop, '!border-jeemko-red')} role="alert"><FileX className="w-8 h-8 mx-auto accent" /><p className="text-sm font-bold mt-2.5">{tr('Format non reconnu', 'File not recognized')}</p><p className="text-xs ink-3 mb-3">{tr(`Nous acceptons les fichiers 3D .STL jusqu’à ${settings.limits.maxStlMb} Mo.`, `We accept .STL 3D files up to ${settings.limits.maxStlMb} MB.`)}</p><Btn onClick={() => stlRef.current?.click()}>{tr('Choisissez un fichier 3D', 'Choose a 3D file')}</Btn></div>
               ) : stl ? (

@@ -9,6 +9,6 @@ export const SERVEUR_CLE: string = import.meta.env.VITE_SUPABASE_CLE || 'sb_publ
 
 /** Numéros qui reçoivent les acomptes. Vide : l’atelier donne le numéro par WhatsApp. */
 export const NUMEROS_PAIEMENT: Partial<Record<PaymentMethod, string>> = {
-  wave: '',
-  orange_money: '',
+  wave: '76 267 73 52',
+  orange_money: '76 267 73 52',
 };

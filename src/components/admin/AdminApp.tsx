@@ -102,19 +102,20 @@ const AdminApp: React.FC<Props> = ({ view, id, navigate, goPublic }) => {
     }
   };
 
+  const Head = ['orders', 'deliveries', 'catalog', 'clients', 'settings'].includes(view) ? 'h1' : 'p';
   return (
     <div className="min-h-screen bg-[#F1F4F9] dark:bg-[#080E17] ink lg:pl-60">
       <aside className="no-print hidden lg:flex fixed inset-y-0 left-0 w-60 bg-jeemko-navy text-white flex-col dark:border-r dark:border-slate-800">
         <button type="button" onClick={() => navigate('dashboard')} className="h-16 px-5 flex items-center border-b border-white/10 shrink-0" aria-label={tr('Tableau de bord', 'Dashboard')}><BrandMark inverted subtitle="Atelier · admin" /></button>
         <nav className="flex-1 overflow-y-auto px-3 py-3" aria-label={tr('Atelier', 'Workshop')}>
-          {groups.map(([g, l], i) => <div key={i} className="mb-2">{g && <p className="px-3 pt-1.5 pb-1.5 text-[0.75rem] font-bold uppercase tracking-wide text-[#AEBACB]">{g}</p>}{l.map(([v, t, I, x]) => <button key={v} type="button" onClick={() => navigate(v)} aria-current={active === v ? 'page' : undefined} className={cx('w-full min-h-10 px-3 rounded-xl flex items-center gap-3 text-sm font-medium', active === v ? 'bg-jeemko-yellow text-jeemko-navy font-bold' : 'text-white hover:bg-white/10')}><I className="w-[1.125rem] h-[1.125rem] shrink-0" /><span className="flex-1 text-left truncate">{t}</span>{badge(x, active === v)}</button>)}</div>)}
+          {groups.map(([g, l], i) => <div key={i} className="mb-2">{g && <p className="px-3 pt-1.5 pb-1.5 text-[0.75rem] font-bold uppercase tracking-wide text-[#AEBACB]">{g}</p>}{l.map(([v, t, I, x]) => <button key={v} type="button" onClick={() => navigate(v)} aria-current={active === v ? 'page' : undefined} className={cx('w-full min-h-10 px-3 rounded-xl flex items-center gap-2.5 text-[0.8125rem] font-semibold', active === v ? 'bg-jeemko-yellow text-jeemko-navy font-bold' : 'text-white hover:bg-white/10')}><I className="w-[1.125rem] h-[1.125rem] shrink-0" /><span className="flex-1 text-left truncate">{t}</span>{badge(x, active === v)}</button>)}</div>)}
         </nav>
         <div className="p-3 border-t border-white/10"><button type="button" onClick={() => goPublic()} className="w-full min-h-10 px-3 rounded-xl flex items-center gap-3 text-sm hover:bg-white/10"><ExternalLink className="w-4 h-4" />{tr('Voir le site public', 'See the public site')}</button><button type="button" onClick={() => setAsk(true)} className="w-full min-h-10 px-3 rounded-xl flex items-center gap-3 text-sm text-[#FF8A80] hover:bg-white/10"><LogOut className="w-4 h-4" />{tr('Se déconnecter', 'Sign out')}</button></div>
       </aside>
 
       <header className="no-print sticky top-0 z-30 h-16 surface border-b line px-4 sm:px-6 flex items-center gap-3">
         <button type="button" onClick={() => navigate('dashboard')} className="lg:hidden shrink-0" aria-label={tr('Tableau de bord', 'Dashboard')}><JeemkoTagSymbol mode={darkMode ? 'dark' : 'light'} px={32} /></button>
-        <p className="flex-1 font-display font-extrabold text-[1.0625rem] truncate">{title}</p>
+        <Head className="flex-1 font-display font-extrabold text-[1.0625rem] truncate">{title}</Head>
         <button type="button" onClick={() => setLang(lang === 'fr' ? 'en' : 'fr')} aria-label={tr('Passer en anglais', 'Passer en français')} className={cx(top, 'px-2.5 gap-1.5 text-xs font-bold')}><Globe className="w-4 h-4 hidden sm:block" />{lang.toUpperCase()}</button>
         <button type="button" onClick={() => setDarkMode(!darkMode)} aria-label={darkMode ? tr('Mode clair', 'Light mode') : tr('Mode sombre', 'Dark mode')} className={cx(top, 'w-9')}>{darkMode ? <Sun className="w-4 h-4 text-jeemko-yellow" /> : <Moon className="w-4 h-4" />}</button>
         <button type="button" onClick={() => navigate('notifications')} aria-label={`Notifications (${n.unread})`} className={cx(top, 'w-9 relative')}><Bell className="w-4 h-4" />{n.unread > 0 && <span className="absolute -top-1.5 -right-1.5 min-w-[1.125rem] h-[1.125rem] px-1 rounded-full bg-jeemko-red text-white text-[0.6875rem] font-bold flex items-center justify-center">{n.unread}</span>}</button>

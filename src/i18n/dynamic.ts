@@ -67,6 +67,8 @@ const EXACT: Record<string, string> = {
   '1 semaine': '1 week',
   '3 à 5 jours': '3 to 5 days',
   'Sous 5 jours': 'Within 5 days',
+  '10 jours · budget ~65 000 FCFA': '10 days · budget ~65,000 FCFA',
+  'Thiès (groupage)': 'Thiès (shared shipping)',
   'Dakar (tous les quartiers)': 'Dakar (all districts)',
   'Régions du Sénégal (groupage)': 'Senegal regions (shared shipping)',
   'Retrait à l’atelier (Yeumbeul, Dakar)': 'Workshop pickup (Yeumbeul, Dakar)',

@@ -396,38 +396,38 @@ function buildCompositeModel(
     }
 
     case 'phone-stand': {
-      // Sculptural side-profile arch phone stand matching generated hero photography
-      const pShape = new THREE.Shape();
-      pShape.moveTo(-1.15, 0);
-      pShape.lineTo(1.15, 0);
-      pShape.lineTo(1.15, 0.36);
-      pShape.lineTo(0.75, 0.36);
-      pShape.lineTo(0.75, 0.22);
-      pShape.lineTo(0.32, 0.22);
-      pShape.lineTo(-0.35, 1.95);
-      pShape.lineTo(-0.85, 1.85);
-      pShape.lineTo(-1.15, 0);
+      // Dossier arrondi incliné, socle et rebord avant, comme sur la photo de l'atelier
+      const tilt = -0.3;
+      const arch = new THREE.Shape();
+      arch.moveTo(-0.8, 0);
+      arch.lineTo(0.8, 0);
+      arch.lineTo(0.8, 1.2);
+      arch.absarc(0, 1.2, 0.8, 0, Math.PI, false);
+      arch.closePath();
+      const part = (geo: THREE.BufferGeometry, y: number, z: number, rx = 0) => {
+        const m = new THREE.Mesh(geo, mainMat);
+        m.position.set(0, y, z);
+        m.rotation.x = rx;
+        m.castShadow = true;
+        m.receiveShadow = true;
+        group.add(m);
+      };
+      const slab = (h: number, d: number) => {
+        const r = new THREE.Shape();
+        r.moveTo(-0.8, 0);
+        r.lineTo(0.8, 0);
+        r.lineTo(0.8, h);
+        r.lineTo(-0.8, h);
+        r.closePath();
+        return makeExtrudeGeo(r, d, 0.05);
+      };
+      part(makeExtrudeGeo(arch, 0.2, 0.05), 0.08, -0.1, tilt);
+      part(slab(0.2, 1.55), 0, -0.75);
+      part(slab(0.46, 0.14), 0, 0.72);
+      // Pied arrière
+      part(makeExtrudeGeo(arch, 0.12, 0.05).scale(0.7, 0.62, 1), 0.05, -0.72, 0.18);
 
-      const body = new THREE.Mesh(makeExtrudeGeo(pShape, 1.7, 0.06), mainMat);
-      body.position.set(0, 0, -0.85);
-      body.rotation.y = Math.PI * 0.5;
-      body.castShadow = true;
-      body.receiveShadow = true;
-      group.add(body);
-
-      // Front lip & dark recessed accent strip
-      const lip = new THREE.Mesh(new THREE.BoxGeometry(1.78, 0.22, 0.24), darkAccentMat);
-      lip.position.set(0, 0.32, 0.92);
-      lip.castShadow = true;
-      group.add(lip);
-
-      // Phone slot backrest pad
-      const pad = new THREE.Mesh(new THREE.BoxGeometry(1.56, 1.2, 0.08), darkAccentMat);
-      pad.position.set(0, 1.05, 0.03);
-      pad.rotation.x = -0.34;
-      group.add(pad);
-
-      addDecalPlate(1.45, 0.45, 0, 1.02, 0.09, -0.34, 0);
+      addDecalPlate(1.4, 0.44, 0, 0.08 + 1.05 * Math.cos(tilt) + 0.27 * Math.sin(-tilt), -0.1 + 1.05 * Math.sin(tilt) + 0.27 * Math.cos(tilt), tilt, 0);
       break;
     }
 
@@ -602,7 +602,7 @@ function buildCompositeModel(
       inside.position.y = 1.88;
       group.add(inside);
 
-      addDecalPlate(1.2, 0.4, 0, 0.95, 0.85);
+      addDecalPlate(1.2, 0.4, 0, 0.95, 0.81);
       break;
     }
 
@@ -821,8 +821,8 @@ export const Viewer3D: React.FC<Viewer3DProps> = ({
 
     renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 2));
     renderer.setSize(width, height);
-    renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.05;
+    renderer.toneMapping = THREE.NeutralToneMapping;
+    renderer.toneMappingExposure = 1;
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     if (!isSoftwareGl) {
       renderer.shadowMap.enabled = true;
@@ -840,6 +840,7 @@ export const Viewer3D: React.FC<Viewer3DProps> = ({
     const pmrem = new THREE.PMREMGenerator(renderer);
     const envTarget = pmrem.fromScene(new RoomEnvironment(), 0.04);
     scene.environment = envTarget.texture;
+    scene.environmentIntensity = 0.5;
     pmrem.dispose();
 
     const camera = new THREE.PerspectiveCamera(36, width / height, 0.1, 100);
@@ -849,7 +850,7 @@ export const Viewer3D: React.FC<Viewer3DProps> = ({
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.enableDamping = !isSoftwareGl;
     controls.dampingFactor = 0.07;
-    controls.target.set(0, 0.9, 0);
+    controls.target.set(0, 1.05, 0);
     controls.minDistance = 2.0;
     controls.maxDistance = 12;
     controls.maxPolarAngle = Math.PI * 0.485;
@@ -857,10 +858,10 @@ export const Viewer3D: React.FC<Viewer3DProps> = ({
     controlsRef.current = controls;
 
     // Warm key + cool fill hemisphere + rim light
-    const hemi = new THREE.HemisphereLight('#F1F5F9', '#475569', 0.95);
+    const hemi = new THREE.HemisphereLight('#F1F5F9', '#475569', 0.9);
     scene.add(hemi);
 
-    const keyLight = new THREE.DirectionalLight('#FFF6E5', 2.2);
+    const keyLight = new THREE.DirectionalLight('#FFF6E5', 1.7);
     keyLight.position.set(4.5, 7, 4.2);
     if (!isSoftwareGl) {
       keyLight.castShadow = true;
@@ -1046,7 +1047,10 @@ export const Viewer3D: React.FC<Viewer3DProps> = ({
     );
 
     const scale = size === 'M' ? 1.12 : size === 'L' ? 1.24 : 1;
-    meshGroup.scale.setScalar(scale);
+    // L'objet entier reste visible, quelle que soit sa hauteur
+    const raw = new THREE.Box3().setFromObject(meshGroup).getSize(new THREE.Vector3());
+    const fit = Math.min(1, 2 / Math.max(raw.y, 0.01), 2.7 / Math.max(raw.x, raw.z, 0.01));
+    meshGroup.scale.setScalar(scale * fit);
 
     // Ensure bottom-center grounding on build plate y=0
     const box = new THREE.Box3().setFromObject(meshGroup);
@@ -1072,7 +1076,7 @@ export const Viewer3D: React.FC<Viewer3DProps> = ({
     root.rotation.y = 0;
     const pos = { front: [0, 1.85, 5.1], back: [0, 1.85, -5.1], side: [5.1, 1.85, 0.01] }[view.kind];
     cam.position.set(pos[0], pos[1], pos[2]);
-    ctrl.target.set(0, 0.9, 0);
+    ctrl.target.set(0, 1.05, 0);
     ctrl.update();
     requestRenderRef.current();
   }, [view?.n]);
@@ -1085,7 +1089,7 @@ export const Viewer3D: React.FC<Viewer3DProps> = ({
     if (!cam || !ctrl || !root) return;
     root.rotation.y = 0;
     cam.position.set(0, 1.85, 5.1);
-    ctrl.target.set(0, 0.9, 0);
+    ctrl.target.set(0, 1.05, 0);
     ctrl.update();
     requestRenderRef.current();
   };
@@ -1098,7 +1102,7 @@ export const Viewer3D: React.FC<Viewer3DProps> = ({
     if (!cam || !ctrl || !root) return;
     root.rotation.y = 0;
     cam.position.set(2.8, 2.5, 4.9);
-    ctrl.target.set(0, 0.9, 0);
+    ctrl.target.set(0, 1.05, 0);
     ctrl.update();
     requestRenderRef.current();
   };

@@ -125,13 +125,13 @@ export const CatalogPage: React.FC<{ universe?: string; price?: string; navigate
           <h2 className="font-display text-2xl font-bold flex items-center gap-2 mb-4"><Package className="w-5 h-5 accent" />{tr('Nos coffrets & packs', 'Our sets & packs')}</h2>
           <div className="grid lg:grid-cols-2 gap-5">
             {packs.map((p) => (
-              <Card key={p.id} className="p-5 flex flex-col sm:flex-row gap-5 sm:items-center">
-                <button type="button" onClick={() => navigate('pack', { id: p.id })} className="sm:w-44 shrink-0 rounded-xl overflow-hidden" aria-label={pname(p, lang)}><ProductThumb name={pname(p, lang)} imageUrl={p.imageUrl} model3d={p.model3d} /></button>
+              <Card key={p.id} className="p-5 min-w-0 flex flex-col sm:flex-row gap-5 sm:items-center">
+                <button type="button" onClick={() => navigate('pack', { id: p.id })} className="sm:w-44 lg:w-36 xl:w-44 shrink-0 rounded-xl overflow-hidden" aria-label={pname(p, lang)}><ProductThumb name={pname(p, lang)} imageUrl={p.imageUrl} model3d={p.model3d} /></button>
                 <div className="flex-1 min-w-0 flex flex-col gap-1.5">
                   <Eyebrow className="accent">Pack</Eyebrow>
                   <h3 className="font-display font-bold text-xl leading-snug">{pname(p, lang)}</h3>
                   <p className="text-sm ink-2 leading-relaxed">{lang === 'en' ? p.descriptionEn : p.description}</p>
-                  <div className="pt-2 flex items-center justify-between gap-3">
+                  <div className="pt-2 flex flex-wrap items-center justify-between gap-3">
                     <span className="font-display font-extrabold text-[1.125rem] tabular-nums whitespace-nowrap">{formatFcfa(p.basePrice)}</span>
                     <span className="flex gap-2">
                       <button type="button" onClick={() => add(p)} aria-label={tr(`Ajouter ${p.name} au panier`, `Add ${p.nameEn} to cart`)} className="w-10 h-10 rounded-xl inline-flex items-center justify-center border bg-jeemko-amber-light dark:bg-slate-800 border-jeemko-yellow/60 dark:border-slate-700 text-jeemko-navy dark:text-jeemko-yellow"><CartIcon className="w-5 h-5" variant={added === p.id ? 'added' : 'add'} /></button>

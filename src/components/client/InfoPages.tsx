@@ -77,14 +77,14 @@ export const BusinessPage: React.FC<{ navigate: Navigate }> = ({ navigate }) => 
 };
 
 /* ---------------------------------------------------------------- I01 à I03 */
-interface Msg { me?: boolean; text: string; product?: Product; go?: [string, () => void] }
+interface Msg { me?: boolean; text: string; products?: Product[]; go?: [string, () => void] }
 export const AssistantPage: React.FC<{ navigate: Navigate }> = ({ navigate }) => {
   const { allProducts, findProduct, lang, pushToast, settings } = useStore();
   const tr = useTr();
   const [msgs, setMsgs] = useState<Msg[]>([]);
   const [q, setQ] = useState('');
   const [hearing, setHearing] = useState(false);
-  const norm = (s: string) => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f’']/g, ' ');
+  const norm = (s: string) => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[’']/g, ' ');
   const answer = (raw: string): Msg => {
     const t = norm(raw);
     const has = (...w: string[]) => w.some((x) => t.includes(x));
@@ -96,9 +96,13 @@ export const AssistantPage: React.FC<{ navigate: Navigate }> = ({ navigate }) =>
     const words = t.split(/[^a-z0-9]+/).filter((w) => w.length > 3 && !['pour', 'avec', 'vous', 'veux', 'voudrais', 'want', 'with', 'dans', 'moins', 'fcfa', 'cadeau', 'gift', 'under', 'quel', 'quelle'].includes(w));
     const budget = parseInt((raw.replace(/(\d)[\s\u00a0\u202f](?=\d{3})/g, '$1').match(/\d{4,6}/) || [])[0] || '', 10);
     const visible = allProducts.filter((p) => p.visible && !p.isPack);
-    const scored = visible.map((p) => ({ p, s: words.filter((w) => norm(`${p.name} ${p.nameEn} ${p.category}`).includes(w.replace(/s$/, ''))).length })).filter((x) => x.s > 0 && (!budget || x.p.basePrice <= budget)).sort((a, b) => b.s - a.s || b.p.popularity - a.p.popularity);
-    const pick = scored[0]?.p || (budget || has('cadeau', 'gift') ? (!budget || budget >= 1500 ? findProduct('porte-cles-prenom') : visible.filter((p) => p.basePrice <= budget).sort((a, b) => b.popularity - a.popularity)[0]) : undefined);
-    if (pick) return { text: tr(`Je vous propose : ${pick.name.charAt(0).toLowerCase()}${pick.name.slice(1)} à ${formatFcfa(pick.basePrice)}, prêt en ${pick.leadTimeHours} h.${pick.customizable ? ' Voulez-vous le personnaliser ?' : ''}`, `I suggest: ${pick.nameEn} at ${formatFcfa(pick.basePrice)}, ready in ${pick.leadTimeHours} h.${pick.customizable ? ' Would you like to customize it?' : ''}`), product: pick, go: pick.customizable ? [tr('Personnaliser', 'Customize'), () => navigate('studio', { productId: pick.id })] : [tr('Voir l’objet', 'See the object'), () => navigate('product', { id: pick.id })] };
+    const scored = visible.map((p) => ({ p, s: words.filter((w) => norm(lang === 'en' ? `${p.nameEn} ${p.categoryEn}` : `${p.name} ${p.category}`).split(/[^a-z0-9]+/).some((x) => x.startsWith(w.replace(/s$/, '')))).length })).filter((x) => x.s > 0 && (!budget || x.p.basePrice <= budget)).sort((a, b) => b.s - a.s || b.p.popularity - a.p.popularity);
+    const kid = has('enfant', 'bebe', 'child', 'kid', 'baby');
+    const gifts = () => [findProduct('porte-cles-prenom'), ...[...visible].sort((a, b) => Number(kid && b.universe === 'enfants') - Number(kid && a.universe === 'enfants') || b.popularity - a.popularity)]
+      .filter((p, n, l): p is Product => !!p && p.visible && (!budget || p.basePrice <= budget) && l.indexOf(p) === n);
+    // Un mot de la demande nomme un objet : on le montre. Sinon, des idées de cadeaux dans le budget.
+    const picks = (scored.length ? scored.map((x) => x.p) : budget || has('cadeau', 'gift', 'anniversaire', 'birthday') ? gifts() : []).slice(0, 3);
+    if (picks.length) return { text: picks.length > 1 ? tr('Voici mes propositions. Touchez un objet pour le voir ou le personnaliser.', 'Here are my suggestions. Tap an object to see or customize it.') : tr('Je vous propose cet objet. Voulez-vous le personnaliser ?', 'I suggest this object. Would you like to customize it?'), products: picks };
     return { text: tr('Je n’ai pas trouvé d’objet tout prêt. Décrivez votre idée, l’atelier vous répond sous 24 h.', 'I found no ready-made object. Describe your idea and the workshop replies within 24 h.'), go: [tr('Décrire mon idée', 'Describe my idea'), () => navigate('custom', { tab: 'idea' })] };
   };
   const ask = (text: string) => { const t = text.trim(); if (!t) return; setMsgs((m) => [...m, { me: true, text: t }, answer(t)]); setQ(''); };
@@ -115,7 +119,12 @@ export const AssistantPage: React.FC<{ navigate: Navigate }> = ({ navigate }) =>
         {msgs.map((m, i) => m.me ? <p key={i} className="ml-auto w-fit max-w-[85%] rounded-2xl px-4 py-3 text-sm font-medium bg-jeemko-yellow text-jeemko-navy">{m.text}</p> : (
           <div key={i} className="space-y-3">
             <p className={bubble}>{m.text}</p>
-            {m.product && <div className="max-w-[17.5rem]"><PhotoCard photo={m.product.imageUrl} over={lang === 'en' ? m.product.categoryEn : m.product.category} title={pname(m.product, lang)} price={m.product.basePrice} detail={false} onClick={() => navigate('product', { id: m.product!.id })} /></div>}
+            {m.products && <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">{m.products.map((p) => (
+              <div key={p.id} className="flex flex-col gap-2">
+                <div className="flex-1"><PhotoCard photo={p.imageUrl} over={lang === 'en' ? p.categoryEn : p.category} title={pname(p, lang)} price={p.basePrice} detail={false} onClick={() => navigate('product', { id: p.id })} /></div>
+                <Btn full size="sm" className="!min-h-11" onClick={() => navigate('studio', { productId: p.id })}>{tr('Personnaliser', 'Customize')}</Btn>
+              </div>
+            ))}</div>}
             <div className="flex flex-wrap gap-2.5">{m.go && <Btn onClick={m.go[1]}>{m.go[0]}</Btn>}{i === msgs.length - 1 && <Btn tone="outline" onClick={() => setMsgs([])}>{tr('Recommencer', 'Start over')}</Btn>}</div>
           </div>
         ))}

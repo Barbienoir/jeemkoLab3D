@@ -23,10 +23,14 @@ export function toCartItem(p: Product, config: CustomizationConfig, quantity = 1
 
 /** Nom d’un article dans la langue choisie, à partir du catalogue. */
 export function useItemName() {
-  const { findProduct, lang } = useStore();
+  const { findProduct, products, lang } = useStore();
+  const en = (n: string) => products.find((x) => x.name === n)?.nameEn || n;
   return (it: { productId: string; productName: string }) => {
     const p = findProduct(it.productId);
-    return lang === 'en' && p && p.name === it.productName ? p.nameEn : it.productName;
+    if (lang !== 'en' || !p) return it.productName;
+    // Pack composé : « Kit éducatif (Chiffres en relief, Formes géométriques) »
+    const list = it.productName.startsWith(`${p.name} (`) && it.productName.endsWith(')') ? it.productName.slice(p.name.length + 2, -1) : '';
+    return list ? `${p.nameEn} (${list.split(', ').map(en).join(', ')})` : p.name === it.productName ? p.nameEn : it.productName;
   };
 }
 
@@ -162,3 +166,15 @@ export const useCustomizable = () => {
 };
 
 export const hasIdea = (c: CustomizationConfig) => !!(c.idea || c.ideaPhotoUrl || c.ideaPhotoName);
+
+/** Ajout au panier, partout la même icône : un panier, puis une coche. */
+export const CartAddBtn: React.FC<{ onAdd: () => void; className?: string }> = ({ onAdd, className }) => {
+  const tr = useTr();
+  const [ok, setOk] = useState(false);
+  const label = tr('Ajouter au panier', 'Add to cart');
+  return (
+    <button type="button" aria-label={label} title={label} onClick={() => { onAdd(); setOk(true); window.setTimeout(() => setOk(false), 1300); }} className={cx('w-14 h-12 rounded-xl inline-flex items-center justify-center shrink-0 transition-colors', ok ? 'bg-jeemko-green text-white animate-jeemko-pop' : 'bg-jeemko-navy text-white hover:bg-jeemko-navy/90 dark:bg-white dark:text-jeemko-navy', className)}>
+      <CartIcon className="w-6 h-6" variant={ok ? 'added' : 'add'} />
+    </button>
+  );
+};

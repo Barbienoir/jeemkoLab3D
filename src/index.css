@@ -568,3 +568,10 @@
   *, *::before, *::after { transition-duration: 1ms !important; scroll-behavior: auto !important; }
   .animate-spin, .animate-pulse { animation-duration: 3s; }
 }
+
+/* Suivi de l’acompte : la barre avance pendant la vérification, puis se remplit */
+@keyframes jeemko-flow { from { transform: translateX(-100%); } to { transform: translateX(100%); } }
+@keyframes jeemko-fill { from { transform: translateX(-100%); } to { transform: none; } }
+.jeemko-flow { animation: jeemko-flow 1.4s ease-in-out infinite; }
+.jeemko-fill { animation: jeemko-fill 500ms ease-out both; }
+@media (prefers-reduced-motion: reduce) { .jeemko-flow, .jeemko-fill { animation: none; } }

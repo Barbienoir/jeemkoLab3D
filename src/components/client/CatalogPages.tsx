@@ -8,7 +8,7 @@ import { BrandMotif } from '../shared/BrandMotif';
 import { CartIcon } from '../shared/CartIcon';
 import { ProductThumb } from '../shared/ProductThumb';
 import { BackBtn, Btn, Card, Checks, Chip, cx, Info, Pager, Section, Select, usePage, useTr } from '../shared/ui';
-import { useCustomizable, baseConfig, Eyebrow, PageHead, PhotoCard, pname, ProductCard, shortColor, toCartItem, useQuickAdd } from './parts';
+import { CartAddBtn, useCustomizable, baseConfig, Eyebrow, PageHead, PhotoCard, pname, ProductCard, shortColor, toCartItem, useQuickAdd } from './parts';
 import { FavBtn, Swatches } from './swatches';
 
 const Viewer3D = React.lazy(() => import('../studio/Viewer3D').then((m) => ({ default: m.Viewer3D })));
@@ -229,9 +229,9 @@ export const ProductPage: React.FC<{ id: string; navigate: Navigate }> = ({ id, 
           <dl className="grid grid-cols-3 gap-3 mt-5 py-4 border-y line text-xs">
             {[[tr('Délai', 'Lead time'), `${product.leadTimeHours} h`], ['Dimensions', dims], [tr('Matière', 'Material'), tr('Plastique solide', 'Solid plastic')]].map(([a, b]) => <div key={a}><dt className="ink-3">{a}</dt><dd className="font-bold mt-0.5">{b}</dd></div>)}
           </dl>
-          <div className="mt-5 space-y-2.5">
+          <div className="mt-5 flex gap-2.5">
             <Btn full size="lg" icon={Sparkles} onClick={() => navigate('studio', { productId: product.id, colorId })}>{product.customizable ? tr('Personnaliser en 3D', 'Customize in 3D') : tr('Personnaliser', 'Customize')}</Btn>
-            <Btn full size="lg" tone="navy" onClick={() => addToCart(toCartItem(product, baseConfig(color)))}><CartIcon className="w-5 h-5" variant="add" />{tr('Ajouter au panier', 'Add to cart')}</Btn>
+            <CartAddBtn onAdd={() => addToCart(toCartItem(product, baseConfig(color)))} />
           </div>
           <button type="button" onClick={() => navigate('custom', { tab: 'idea', b2b: '1', refProduct: name })} className="mt-3 text-left text-xs font-semibold ink-2 underline underline-offset-4 py-1">{tr('Besoin d’un lot pour votre entreprise, école ou événement ? Demander un devis.', 'Need a batch for your company, school or event? Request a quote.')}</button>
           <div className="mt-4 flex gap-5 border-b line" role="tablist">

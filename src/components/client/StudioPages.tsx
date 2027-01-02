@@ -1,17 +1,16 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ArrowLeft, ArrowRight, Ban, Box, Check, Heart, Image as ImageIcon, Lightbulb, Mic, Palette, ShieldCheck, Sparkles, Star, Tag, Trash2, Type, Upload } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Ban, Box, Check, Heart, Image as ImageIcon, LayoutGrid, Lightbulb, Mic, Palette, ShieldCheck, Sparkles, Star, Tag, Trash2, Type, Upload } from 'lucide-react';
 import { useStore } from '../../context/StoreContext';
 import { dimsFor, hasSizes, photoFor, priceFor, STUDIO_IDS } from '../../data/collection';
 import type { CustomizationConfig, LogoPreset, Navigate, Product, ProductSize, TextFontStyle } from '../../types/jeemko';
 import { computeDeposit, formatFcfa, sizeDimensions } from '../../utils/format';
 import { listen } from '../../utils/speech';
-import { CartIcon } from '../shared/CartIcon';
 import { ProductThumb } from '../shared/ProductThumb';
 import { TaggedPhoto } from '../shared/TagLabel';
 import { Viewer3D } from '../studio/Viewer3D';
 import { BackBtn, Btn, Card, cx, Input, Row, Textarea, useTr } from '../shared/ui';
 import { Qty } from './swatches';
-import { hasIdea, isTagged, TAG_TEXT_MAX, useCustomizable, pname, shortColor, toCartItem, useItemDetail, useItemName } from './parts';
+import { CartAddBtn, hasIdea, isTagged, TAG_TEXT_MAX, useCustomizable, pname, shortColor, toCartItem, useItemDetail, useItemName } from './parts';
 
 const tile = (on: boolean) => cx('relative rounded-xl border-2 transition-colors', on ? 'border-jeemko-yellow' : 'border-slate-200 dark:border-slate-700 hover:border-slate-300 dark:hover:border-slate-500');
 const Tick = () => <span className="absolute -top-2 -right-2 z-10 w-5 h-5 rounded-full bg-jeemko-yellow text-jeemko-navy flex items-center justify-center"><Check className="w-3 h-3" strokeWidth={3} /></span>;
@@ -55,6 +54,7 @@ export const StudioPage: React.FC<{ params: Record<string, string>; navigate: Na
   const [ideaPhoto, setIdeaPhoto] = useState<{ url: string; name: string } | null>(init.ideaPhotoUrl ? { url: init.ideaPhotoUrl, name: init.ideaPhotoName || 'Photo' } : null);
   const [ideaOpen, setIdeaOpen] = useState(hasIdea(init as CustomizationConfig));
   const ideaRef = useRef<HTMLInputElement>(null);
+  const [more, setMore] = useState(false);
   const [listening, setListening] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
@@ -140,12 +140,31 @@ export const StudioPage: React.FC<{ params: Record<string, string>; navigate: Na
   const modelGrid = (cols: string) => (
     <div className={cx('grid gap-3', cols)}>
       {models.map((m) => (
-        <button key={m.id} type="button" aria-pressed={m.id === product.id} onClick={() => { setPid(m.id); setPhoto(false); }} className={cx(tile(m.id === product.id), 'text-left overflow-visible flex flex-col')}>
+        <button key={m.id} type="button" aria-pressed={m.id === product.id} onClick={() => { setPid(m.id); setPhoto(false); setMore(false); setView((v) => ({ kind: 'front', n: v.n + 1 })); }} className={cx(tile(m.id === product.id), 'text-left overflow-visible flex flex-col')}>
           {m.id === product.id && <Tick />}
           <span className="block w-full rounded-t-[0.625rem] overflow-hidden"><ProductThumb name={pname(m, lang)} imageUrl={photoFor(m, colorId)} model3d={m.model3d} aspectClass="aspect-[8/5]" /></span>
           <span className="px-2.5 py-2 block"><span className="block text-sm font-bold leading-tight">{pname(m, lang)}</span><span className="block text-xs ink-3 mt-0.5 tabular-nums">{formatFcfa(m.basePrice)}</span><span className="block text-xs font-semibold warn mt-1 leading-tight">{canChange(m)}</span></span>
         </button>
       ))}
+    </div>
+  );
+  // Un seul objet à l’écran : la liste ne s’ouvre que si la personne veut changer de modèle.
+  const side = 'flex-1 min-h-16 rounded-xl soft border line-strong hover:border-slate-400 px-3 py-2 flex flex-col items-center justify-center gap-1.5 text-sm font-bold text-center leading-tight';
+  const modelBlock = (cols: string) => more ? (
+    <>
+      {modelGrid(cols)}
+      <Btn full tone="outline" className="mt-3" icon={ArrowLeft} onClick={() => setMore(false)}>{tr('Garder mon objet', 'Keep my object')}</Btn>
+    </>
+  ) : (
+    <div className="grid grid-cols-2 gap-3">
+      <div className="rounded-xl border-2 border-jeemko-yellow overflow-hidden">
+        <ProductThumb name={pname(product, lang)} imageUrl={photoFor(product, colorId)} model3d={product.model3d} aspectClass="aspect-[8/5]" />
+        <div className="px-2.5 py-2"><p className="text-sm font-bold leading-tight">{pname(product, lang)}</p><p className="text-xs ink-3 mt-0.5 tabular-nums">{formatFcfa(product.basePrice)}</p><p className="text-xs font-semibold warn mt-1 leading-tight">{canChange(product)}</p></div>
+      </div>
+      <div className="flex flex-col gap-2.5">
+        <button type="button" onClick={() => setMore(true)} className={side}><Box className="w-5 h-5" />{tr('Personnaliser un autre modèle', 'Customize another model')}</button>
+        <button type="button" onClick={() => navigate('catalog')} className={side}><LayoutGrid className="w-5 h-5" />{tr('Voir le catalogue', 'See the catalog')}</button>
+      </div>
     </div>
   );
   const colorGrid = (
@@ -166,12 +185,12 @@ export const StudioPage: React.FC<{ params: Record<string, string>; navigate: Na
       {tagged && tagIntro}
       <div>
         <div className="flex gap-2">
-          <Input value={text} maxLength={max} onChange={(e) => setText(e.target.value)} aria-label={tagged ? tr('Texte de l’étiquette', 'Label text') : tr('Prénom ou texte', 'Name or text')} placeholder={tr('Ex. AWA', 'E.g. AWA')} className="!font-bold !text-[1rem]" />
+          <Input value={text} maxLength={max} onFocus={(e) => e.target.select()} onChange={(e) => setText(e.target.value)} aria-label={tagged ? tr('Texte de l’étiquette', 'Label text') : tr('Prénom ou texte', 'Name or text')} placeholder={tr('Ex. AWA', 'E.g. AWA')} className="!font-bold !text-[1rem]" />
           <button type="button" onClick={dictate} aria-pressed={listening} aria-label={tr('Dicter le texte', 'Dictate the text')} className={cx('w-12 rounded-xl border line-strong inline-flex items-center justify-center shrink-0', listening && 'bg-jeemko-yellow text-jeemko-navy animate-pulse')}><Mic className="w-5 h-5" /></button>
         </div>
-        <p className="text-xs ink-3 mt-1.5 flex justify-between gap-2"><span>{listening ? tr('Je vous écoute…', 'Listening…') : tagged ? tr('Touchez un exemple pour le voir sur l’étiquette', 'Tap an example to see it on the label') : tr('Touchez un exemple pour le voir sur l’objet', 'Tap an example to see it on the object')}</span><span className="tabular-nums whitespace-nowrap">{text.length} / {max}</span></p>
+        <p className="text-xs ink-3 mt-1.5 flex justify-between gap-2"><span>{listening ? tr('Je vous écoute…', 'Listening…') : tr('Écrivez, dictez ou touchez un exemple', 'Type, dictate or tap an example')}</span><span className="tabular-nums whitespace-nowrap">{text.length} / {max}</span></p>
         <div className="flex flex-wrap gap-2 mt-2.5">
-          {(tagged ? ['AWA', tr('MERCI', 'THANKS'), tr('BONNE FÊTE', 'HAPPY DAY'), ''] : ['AWA', 'MOUSSA', 'FATOU', tr('MERCI', 'THANKS'), '']).map((w) => <button key={w || 'none'} type="button" aria-pressed={text === w && (!tagged || !!w || logo === 'none')} onClick={() => { setText(w); if (tagged && !w) setLogo('none'); }} className={cx(tile(text === w && (!tagged || !!w || logo === 'none')), 'min-h-9 px-3 text-xs font-bold')}>{w || (tagged ? tr('Sans étiquette', 'No label') : tr('Sans texte', 'No text'))}</button>)}
+          {(tagged ? ['AWA', 'NDIEME', tr('MERCI', 'THANKS'), tr('BONNE FÊTE', 'HAPPY DAY'), ''] : ['AWA', 'NDIEME', 'MOUSSA', tr('MERCI', 'THANKS'), '']).map((w) => <button key={w || 'none'} type="button" aria-pressed={text === w && (!tagged || !!w || logo === 'none')} onClick={() => { setText(w); if (tagged && !w) setLogo('none'); }} className={cx(tile(text === w && (!tagged || !!w || logo === 'none')), 'min-h-9 px-3 text-xs font-bold')}>{w || (tagged ? tr('Sans étiquette', 'No label') : tr('Sans texte', 'No text'))}</button>)}
         </div>
       </div>
       <div>
@@ -248,8 +267,8 @@ export const StudioPage: React.FC<{ params: Record<string, string>; navigate: Na
         <p className="font-display text-[1.875rem] leading-tight font-extrabold tabular-nums">{formatFcfa(total)}</p>
         <Row label={`${tr('Acompte', 'Deposit')} ${settings.depositPercent} %`} className="!text-xs">{formatFcfa(computeDeposit(total, settings.depositPercent))}</Row>
       </div>
-      <Btn full size="lg" icon={Sparkles} onClick={order}>{tr('Commander maintenant', 'Order now')}</Btn>
-      <div className="flex gap-2.5"><Btn full size="lg" tone="navy" onClick={add} className="flex-1 !text-sm"><CartIcon className="w-5 h-5" variant="add" />{tr('Ajouter au panier', 'Add to cart')}</Btn><Btn size="lg" tone="outline" onClick={save} className="!text-sm">{tr('Sauvegarder', 'Save')}</Btn></div>
+      <div className="flex gap-2.5"><Btn full size="lg" icon={Sparkles} onClick={order}>{tr('Commander', 'Order now')}</Btn><CartAddBtn onAdd={add} /></div>
+      <Btn full tone="outline" icon={Heart} onClick={save}>{tr('Sauvegarder ma création', 'Save my creation')}</Btn>
       <p className="text-xs ink-3">{tr('L’atelier vérifie votre création, puis confirme le prix et le délai.', 'The workshop checks your design, then confirms the price and lead time.')}</p>
     </div>
   );
@@ -291,7 +310,7 @@ export const StudioPage: React.FC<{ params: Record<string, string>; navigate: Na
               {product.imageUrl && <Btn tone="outline" size="sm" icon={ImageIcon} aria-pressed={photo} className={cx('!min-h-10', photo && '!border-jeemko-yellow !border-2')} onClick={() => setPhoto(true)}>{'Photo'}</Btn>}
             </div>}
           </Card>
-          {mode === 'advanced' && <Card className="p-5 sm:p-6"><h2 className="text-sm font-bold mb-4">{tr('Choisissez votre objet', 'Choose your object')}</h2>{modelGrid('grid-cols-2 min-[26rem]:grid-cols-3 sm:grid-cols-4')}</Card>}
+          {mode === 'advanced' && <Card className="p-5 sm:p-6"><h2 className="text-sm font-bold mb-4">{more ? tr('Choisissez votre objet', 'Choose your object') : tr('Votre objet', 'Your object')}</h2>{modelBlock('grid-cols-2 min-[26rem]:grid-cols-3 sm:grid-cols-4')}</Card>}
         </div>
 
         <div ref={panelRef} className="scroll-mt-20">
@@ -301,10 +320,10 @@ export const StudioPage: React.FC<{ params: Record<string, string>; navigate: Na
                 {stepNames.map((s, i) => <li key={s}><button type="button" aria-current={i === step ? 'step' : undefined} onClick={() => goStep(i)} className="w-full text-left"><span className={cx('block h-1.5 rounded-full', i <= step ? 'bg-jeemko-yellow' : 'bg-slate-200 dark:bg-slate-700')} /><span className={cx('block text-[0.6875rem] min-[26rem]:text-[0.8125rem] mt-1.5 tracking-tight', i === step ? 'font-extrabold' : 'font-semibold ink-2')}>{s}</span></button></li>)}
               </ol>
               <p className="text-xs font-bold ink-3 mt-6">{tr('Étape', 'Step')} {step + 1} {tr('sur', 'of')} 5</p>
-              <h2 className="font-display text-[1.375rem] font-extrabold leading-tight flex flex-wrap items-center gap-x-3 gap-y-1">{stepTitles[step]}{tagged && step === 2 && free}</h2>
-              {step === 0 && <p className="text-xs ink-2 mt-1">{tr('Sous chaque objet : ce que vous pouvez changer.', 'Under each object: what you can change.')}</p>}
+              <h2 className="font-display text-[1.375rem] font-extrabold leading-tight flex flex-wrap items-center gap-x-3 gap-y-1">{step === 0 && !more ? tr('Votre objet', 'Your object') : stepTitles[step]}{tagged && step === 2 && free}</h2>
+              {step === 0 && more && <p className="text-xs ink-2 mt-1">{tr('Sous chaque objet : ce que vous pouvez changer.', 'Under each object: what you can change.')}</p>}
               <div className="mt-4">
-                {step === 0 && modelGrid('grid-cols-2 min-[26rem]:grid-cols-3')}
+                {step === 0 && modelBlock('grid-cols-2 min-[26rem]:grid-cols-3')}
                 {step === 1 && colorGrid}
                 {step === 2 && textBlock}
                 {step === 3 && logoBlock}

@@ -13,6 +13,8 @@ import { QrCodeSvg } from '../shared/QrCodeSvg';
 import { BackBtn, Badge, Btn, Card, copyText, cx, Field, IconBtn, Input, Row, Select, StateCard, Toggle, useTr } from '../shared/ui';
 import { useItemDetail, useItemName } from './parts';
 import { Qty } from './swatches';
+import { DatePicker, fromIso, longDate } from '../shared/DatePicker';
+import { lireRemise, messageRemise, telSaisi } from '../../utils/remise';
 import { MissingOrder } from './MissingOrder';
 
 export const zoneLabel = (z: { label: string; labelEn: string }, lang: string) => (lang === 'en' ? z.labelEn : z.label);
@@ -54,15 +56,14 @@ export const CartPage: React.FC<{ navigate: Navigate }> = ({ navigate }) => {
           {cart.map((it) => (
             <li key={it.id}>
               <Card className="p-3.5 sm:p-4 flex gap-4">
-                <span className="w-[5.25rem] h-[5.25rem] rounded-xl overflow-hidden shrink-0"><ProductThumb name={nameOf(it)} imageUrl={it.imageUrl} model3d={it.model3d} aspectClass="aspect-square" /></span>
-                <div className="flex-1 min-w-0">
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0"><h2 className="font-display font-bold text-[1.0625rem] leading-snug">{nameOf(it)}</h2><p className="text-xs ink-3">{detailOf(it)}</p></div>
-                    <IconBtn icon={Trash2} label={tr(`Retirer ${it.productName}`, `Remove ${nameOf(it)}`)} onClick={() => removeFromCart(it.id)} className="-mt-1.5 -mr-1.5" />
-                  </div>
-                  <div className="flex items-center justify-between gap-3 mt-1.5 flex-wrap">
-                    <span className="font-bold accent tabular-nums text-sm">{formatFcfa(it.unitPrice * it.quantity)}</span>
+                <span className="w-24 h-24 rounded-xl overflow-hidden shrink-0"><ProductThumb name={nameOf(it)} imageUrl={it.imageUrl} model3d={it.model3d} aspectClass="aspect-square" /></span>
+                <div className="flex-1 min-w-0 flex flex-col">
+                  <h2 className="font-display font-bold text-[1.0625rem] leading-snug">{nameOf(it)}</h2>
+                  <p className="text-xs ink-3 mt-0.5">{detailOf(it)}</p>
+                  <p className="font-bold accent tabular-nums text-sm mt-1">{formatFcfa(it.unitPrice * it.quantity)}{it.quantity > 1 && <span className="ink-3 font-medium text-xs"> ({it.quantity} × {formatFcfa(it.unitPrice)})</span>}</p>
+                  <div className="flex items-center justify-between gap-3 mt-auto pt-2.5">
                     <Qty n={it.quantity} onChange={(n) => updateCartQty(it.id, n - it.quantity)} />
+                    <IconBtn icon={Trash2} label={tr(`Retirer ${it.productName}`, `Remove ${nameOf(it)}`)} onClick={() => removeFromCart(it.id)} className="!w-11 !h-11 shrink-0 bg-red-50 dark:bg-red-950/40 !text-jeemko-red dark:!text-[#F0756B] hover:bg-red-100" />
                   </div>
                 </div>
               </Card>
@@ -75,6 +76,7 @@ export const CartPage: React.FC<{ navigate: Navigate }> = ({ navigate }) => {
           <div className="flex justify-between gap-3 text-xs ink-3 mt-2"><span>{tr('Livraison', 'Delivery')}</span><span className="text-right">{tr('À choisir à l’étape suivante', 'Chosen in the next step')}</span></div>
           <Row strong className="mt-4" label={`${tr('Acompte estimé', 'Estimated deposit')} (${settings.depositPercent} %)`}>{formatFcfa(computeDeposit(subtotal, settings.depositPercent))}</Row>
           <Btn full size="lg" iconRight={ArrowRight} className="mt-4" onClick={() => navigate('delivery')}>{tr('Passer à la livraison', 'Go to delivery')}</Btn>
+          <Btn full tone="ghost" className="mt-1.5" icon={ArrowLeft} onClick={() => navigate('catalog')}>{tr('Ajouter un autre objet', 'Add another object')}</Btn>
         </Card>
       </div>
     </div>
@@ -83,16 +85,51 @@ export const CartPage: React.FC<{ navigate: Navigate }> = ({ navigate }) => {
 
 /* ---------------------------------------------------------------- C12 */
 export const DeliveryPage: React.FC<{ navigate: Navigate }> = ({ navigate }) => {
-  const { cart, deliveryDraft: d, updateDeliveryDraft: set, settings, accounts, currentAccountId, lang } = useStore();
+  const { cart, deliveryDraft: d, updateDeliveryDraft: set, settings, accounts, currentAccountId, lang, orders, adminSession, findProduct } = useStore();
   const tr = useTr();
   const { zone, subtotal, total } = useTotals(cart);
   const [err, setErr] = useState<Record<string, string>>({});
+  const noteRef = useRef<HTMLTextAreaElement>(null);
+  const [filling, setFilling] = useState('');
+  const stop = useRef<() => void>(() => undefined);
+  /** Écrit les informations connues dans les champs encore vides, lettre par lettre. */
+  const fill = (known: { name?: string; phone?: string; address?: string; landmark?: string }, now = d) => {
+    stop.current();
+    const todo = (['phone', 'name', 'address', 'landmark'] as const).filter((k) => known[k] && !now[k].trim());
+    const quick = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    let timer = 0;
+    stop.current = () => { window.clearTimeout(timer); setFilling(''); };
+    const run = (n: number, at: number) => {
+      const k = todo[n];
+      if (!k) return setFilling('');
+      const v = known[k]!;
+      const end = quick || k === 'address' ? v.length : at;
+      setFilling(k);
+      set({ [k]: v.slice(0, end) });
+      timer = window.setTimeout(() => (end < v.length ? run(n, end + 1) : run(n + 1, 1)), end < v.length ? 38 : quick ? 0 : 160);
+    };
+    if (todo.length) run(0, 1);
+  };
+  /** Dernière commande passée sur cet appareil. Les commandes lues par l’atelier ne servent jamais ici. */
+  const lastInfo = (phone?: string) => {
+    const a = accounts.find((x) => (phone ? normalizePhone(x.phone) === phone : x.id === currentAccountId));
+    const o = adminSession ? undefined : orders.find((x) => !phone || normalizePhone(x.customerPhone) === phone);
+    const [place, ...rest] = (o && o.deliveryZoneId === zone.id ? o.customerAddress : '').split(', ');
+    const ok = [...DISTRICTS, ...REGIONS].includes(place);
+    if (!a && !o) return undefined;
+    return { name: a?.name || o?.customerName, phone: telSaisi(a?.phone || o?.customerPhone || ''), address: ok ? place : '', landmark: ok ? rest.join(', ') : a?.address };
+  };
   useEffect(() => {
-    const a = accounts.find((x) => x.id === currentAccountId);
-    if (a) set({ name: d.name || a.name, phone: d.phone || a.phone, landmark: d.landmark || (d.address ? '' : a.address) });
-    // Pré-remplissage à l’ouverture seulement.
+    const k = lastInfo();
+    if (k && !d.phone.trim()) fill(k);
+    return () => stop.current();
+    // Remplissage à l’ouverture seulement.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+  const type = (patch: Partial<typeof d>) => { stop.current(); set(patch); };
+  const digits = normalizePhone(d.phone).length;
+  const lead = Math.max(48, ...cart.map((it) => findProduct(it.productId)?.leadTimeHours || 48));
+  const soonest = new Date(Date.now() + (Math.ceil(lead / 24) + 1) * 86_400_000);
   if (!cart.length) return <CartPage navigate={navigate} />;
   const pickup = zone.id === 'pickup' || zone.fee === 0;
   const places = zone.id === settings.deliveryZones[1]?.id ? REGIONS : DISTRICTS;
@@ -124,16 +161,21 @@ export const DeliveryPage: React.FC<{ navigate: Navigate }> = ({ navigate }) => 
             </div>
           </Card>
           <Card className="p-5 sm:p-6 grid sm:grid-cols-2 gap-4">
-            <Field label={tr('Nom complet *', 'Full name *')} error={err.name}><Input autoComplete="name" value={d.name} onChange={(e) => { set({ name: e.target.value }); setErr((x) => ({ ...x, name: '' })); }} placeholder="Awa Diop" /></Field>
-            <Field label={tr('Téléphone (+221) *', 'Phone (+221) *')} error={err.phone}><Input type="tel" inputMode="tel" autoComplete="tel-national" value={d.phone} onChange={(e) => { set({ phone: e.target.value }); setErr((x) => ({ ...x, phone: '' })); }} placeholder="77 000 11 22" /></Field>
-            {!pickup && <Field label={places === REGIONS ? tr('Région *', 'Region *') : tr('Quartier *', 'District *')} error={err.address}><Select value={d.address} onChange={(e) => { set({ address: e.target.value }); setErr((x) => ({ ...x, address: '' })); }}><option value="">{tr('Choisir…', 'Choose…')}</option>{places.map((x) => <option key={x} value={x}>{x}</option>)}</Select></Field>}
-            {!pickup && <Field label={tr('Point de repère (pour le livreur)', 'Landmark (for the courier)')}><Input value={d.landmark} onChange={(e) => set({ landmark: e.target.value })} placeholder={tr('Ex. près de la pharmacie', 'E.g. near the pharmacy')} /></Field>}
+            <Field label={tr('Nom complet *', 'Full name *')} error={err.name}><Input autoComplete="name" value={d.name} onChange={(e) => { type({ name: e.target.value }); setErr((x) => ({ ...x, name: '' })); }} placeholder="Awa Diop" /></Field>
+            <div>
+              <Field label={tr('Téléphone (+221) *', 'Phone (+221) *')} error={err.phone}><Input type="tel" inputMode="tel" autoComplete="tel-national" value={d.phone} onChange={(e) => { const phone = telSaisi(e.target.value); type({ phone }); setErr((x) => ({ ...x, phone: '' })); const k = phone.length === 12 && d.phone !== phone ? lastInfo(normalizePhone(phone)) : undefined; if (k) fill(k, { ...d, phone }); }} placeholder="77 000 11 22" className={cx('tabular-nums tracking-wide', filling === 'phone' && '!border-jeemko-yellow')} /></Field>
+              <div className="flex items-center gap-1 mt-2" aria-hidden="true">{Array.from({ length: 9 }, (_, i) => <span key={i} className={cx('h-1 flex-1 rounded-full transition-colors duration-200', i < digits ? (digits === 9 ? 'bg-jeemko-green' : 'bg-jeemko-yellow') : 'bg-slate-200 dark:bg-slate-700')} />)}{digits === 9 && <CircleCheck className="w-4 h-4 ok ml-1 animate-jeemko-pop" />}</div>
+            </div>
+            {!pickup && <Field label={places === REGIONS ? tr('Région *', 'Region *') : tr('Quartier *', 'District *')} error={err.address}><Select value={d.address} onChange={(e) => { type({ address: e.target.value }); setErr((x) => ({ ...x, address: '' })); }}><option value="">{tr('Choisir…', 'Choose…')}</option>{places.map((x) => <option key={x} value={x}>{x}</option>)}</Select></Field>}
+            {!pickup && <Field label={tr('Point de repère (pour le livreur)', 'Landmark (for the courier)')}><Input value={d.landmark} onChange={(e) => type({ landmark: e.target.value })} placeholder={tr('Ex. près de la pharmacie', 'E.g. near the pharmacy')} /></Field>}
             {pickup && <p className="sm:col-span-2 text-sm ink-2">{tr('Retrait à l’atelier', 'Pickup at the workshop')} : <strong>{settings.pickupAddress}</strong></p>}
             <div className="sm:col-span-2">
               <p className="text-xs font-bold ink-2 mb-1.5">{tr('Recevoir le lien de suivi par', 'Get the tracking link by')}</p>
               <div className="flex gap-2.5">{(['whatsapp', 'sms'] as const).map((c) => <button key={c} type="button" aria-pressed={d.channel === c} onClick={() => set({ channel: c })} className={cx('flex-1 min-h-11 rounded-xl border text-sm font-bold', d.channel === c ? 'bg-jeemko-navy border-jeemko-navy text-white dark:bg-jeemko-yellow dark:border-jeemko-yellow dark:text-jeemko-navy' : 'line-strong')}>{c === 'whatsapp' ? 'WhatsApp' : 'SMS'}</button>)}</div>
             </div>
-            <div className="sm:col-span-2 flex items-center gap-3 border-t line pt-4"><Gift className="w-5 h-5 accent" /><div className="flex-1"><p className="text-sm font-bold">{tr('C’est un cadeau', 'It’s a gift')}</p><p className="text-xs ink-3">{tr('Le prix n’est pas écrit sur le colis.', 'The price is not shown on the parcel.')}</p></div><Toggle on={d.gift} onChange={(gift) => set({ gift })} label={tr('C’est un cadeau', 'It’s a gift')} /></div>
+            <div className="sm:col-span-2 border-t line pt-4"><p className="text-xs font-bold ink-2 mb-1.5">{pickup ? tr('Date de retrait souhaitée', 'Preferred pickup date') : tr('Date de livraison souhaitée', 'Preferred delivery date')}</p><DatePicker value={d.wishDate && fromIso(d.wishDate) >= new Date(soonest.getFullYear(), soonest.getMonth(), soonest.getDate()) ? d.wishDate : ''} min={soonest} onChange={(wishDate) => set({ wishDate })} /></div>
+            <div className="sm:col-span-2 flex items-center gap-3 border-t line pt-4"><Gift className="w-5 h-5 accent" /><div className="flex-1"><p className="text-sm font-bold">{tr('C’est un cadeau', 'It’s a gift')}</p><p className="text-xs ink-3">{tr('Le prix n’est pas écrit sur le colis.', 'The price is not shown on the parcel.')}</p></div><Toggle on={d.gift} onChange={(gift) => { set({ gift }); if (gift) window.setTimeout(() => noteRef.current?.focus(), 60); }} label={tr('C’est un cadeau', 'It’s a gift')} /></div>
+            {d.gift && <div className="sm:col-span-2 animate-jeemko-swap"><label htmlFor="mot" className="flex justify-between gap-3 text-xs font-bold ink-2 mb-1.5"><span>{tr('Votre petit mot, glissé dans le colis', 'Your note, placed in the parcel')}</span><span className="tabular-nums font-medium">{d.giftNote.length} / 300</span></label><textarea ref={noteRef} id="mot" rows={4} maxLength={300} value={d.giftNote} onChange={(e) => set({ giftNote: e.target.value })} placeholder={tr('Ex. Joyeux anniversaire ! Avec toute mon affection.', 'E.g. Happy birthday! With all my love.')} className="w-full rounded-xl border line-strong bg-[#FFFBEB] dark:bg-slate-800 px-4 py-3 text-[1rem] leading-relaxed resize-y focus:outline-2 focus:outline-jeemko-yellow" /></div>}
           </Card>
         </div>
         <Card className="p-5 sm:p-6 lg:sticky lg:top-20 space-y-2.5">
@@ -183,6 +225,7 @@ export const PaymentPage: React.FC<{ orderCode?: string; navigate: Navigate }> =
         items: cart, customerName: d.name, customerPhone: d.phone,
         customerAddress: t.zone.fee === 0 ? settings.pickupAddress : [d.address, d.landmark].filter(Boolean).join(', '),
         deliveryZoneId: t.zone.id, notifyChannel: d.channel, paymentMethod: method, gift: d.gift,
+        note: messageRemise(d.wishDate, d.gift ? d.giftNote : ''),
       });
       navigate('payment-state', { state: 'attente', m: method, commande: o.code });
     } catch (e) {
@@ -298,6 +341,22 @@ export const PaymentStatePage: React.FC<{ params: Record<string, string>; naviga
 
 /* ---------------------------------------------------------------- C14 */
 const isOnDelivery = (o: Order) => o.depositRequired === 0;
+/** L’acompte avance sous les yeux du client. « Validé » n’apparaît que lorsque l’atelier l’a vérifié. */
+const DepositTrack: React.FC<{ done: boolean }> = ({ done }) => {
+  const tr = useTr();
+  const steps: [string, 'ok' | 'now' | 'next'][] = [[tr('Acompte envoyé', 'Deposit sent'), 'ok'], [done ? tr('Vérifié', 'Checked') : tr('Vérification', 'Checking'), done ? 'ok' : 'now'], [tr('Paiement validé', 'Payment approved'), done ? 'ok' : 'next']];
+  return (
+    <ol className="grid grid-cols-3 mt-6">
+      {steps.map(([l, st], i) => (
+        <li key={i} className="relative flex flex-col items-center gap-2">
+          {i > 0 && <span aria-hidden="true" className="absolute top-5 right-1/2 w-full h-1 -translate-y-1/2 bg-slate-200 dark:bg-slate-700 overflow-hidden"><span className={cx('block h-full', st === 'ok' ? 'w-full bg-jeemko-green jeemko-fill' : st === 'now' ? 'w-full bg-jeemko-yellow jeemko-flow' : 'w-0')} /></span>}
+          <span className={cx('relative z-10 w-10 h-10 rounded-full flex items-center justify-center', st === 'ok' ? 'bg-jeemko-green text-white animate-jeemko-pop' : st === 'now' ? 'bg-jeemko-yellow text-jeemko-navy' : 'bg-slate-200 dark:bg-slate-700 ink-3')}>{st === 'ok' ? <Check className="w-5 h-5" strokeWidth={3} /> : st === 'now' ? <LoaderCircle className="w-5 h-5 animate-spin" /> : <CircleCheck className="w-5 h-5" />}</span>
+          <span className={cx('text-xs leading-tight px-1', st === 'next' ? 'ink-3 font-medium' : 'font-bold')}>{l}</span>
+        </li>
+      ))}
+    </ol>
+  );
+};
 export const ConfirmationPage: React.FC<{ code: string; navigate: Navigate }> = ({ code, navigate }) => {
   const { orders, lang } = useStore();
   const tr = useTr();
@@ -306,12 +365,14 @@ export const ConfirmationPage: React.FC<{ code: string; navigate: Navigate }> = 
   const lost = !isOnDelivery(o) && !!o.depositNotFound;
   const due = !isOnDelivery(o) && !lost && o.paymentStatus === 'deposit_unpaid';
   const checked = o.paymentStatus === 'deposit_paid' || o.paymentStatus === 'paid';
+  const wish = lireRemise(o);
   return (
     <div className="px-4 pt-8 sm:pt-12 pb-8">
       <Card className="max-w-[40rem] mx-auto px-5 sm:px-10 py-10 text-center">
         <span className={cx('w-16 h-16 rounded-full mx-auto flex items-center justify-center', lost ? 'bg-red-50 accent dark:bg-red-950/40' : 'bg-emerald-100 text-[#007A55] dark:bg-emerald-950 dark:text-[#00D492]')}>{lost ? <CircleX className="w-8 h-8" /> : <CircleCheck className="w-8 h-8" />}</span>
         <p className="text-sm font-bold accent mt-5">{o.code}</p>
-        <h1 className="font-display text-[1.75rem] sm:text-[1.875rem] leading-tight font-extrabold">{lost ? tr('Acompte à renvoyer', 'Send the deposit again') : tr('Merci ! Commande reçue', 'Thank you! Order received')}</h1>
+        <h1 className="font-display text-[1.75rem] sm:text-[1.875rem] leading-tight font-extrabold">{lost ? tr('Acompte à renvoyer', 'Send the deposit again') : checked && !isOnDelivery(o) ? tr('Paiement validé', 'Payment approved') : tr('Merci ! Commande reçue', 'Thank you! Order received')}</h1>
+        {!isOnDelivery(o) && !lost && !due && <DepositTrack done={checked} />}
         <div key={o.paymentStatus} className="animate-jeemko-swap" role="status">
           <div className="mt-3"><Badge tone={lost ? 'late' : checked ? 'ok' : isOnDelivery(o) ? 'neutral' : 'warn'}>{isOnDelivery(o) ? tr('Paiement à la livraison', 'Pay on delivery') : lost ? tr('Acompte introuvable', 'Deposit not found') : checked ? tr('Acompte vérifié', 'Deposit checked') : due ? tr('Acompte à envoyer', 'Deposit to send') : tr('Acompte à vérifier', 'Deposit to check')}</Badge></div>
           <p className="ink-2 text-sm mt-2.5">{lost ? tr('L’atelier n’a pas retrouvé votre acompte. Relancez le paiement ou écrivez-nous.', 'The workshop could not find your deposit. Pay again or write to us.') : checked ? tr('L’atelier a bien reçu votre acompte.', 'The workshop has received your deposit.') : isOnDelivery(o) ? tr('Vous payez à la livraison. L’atelier valide votre commande.', 'You pay on delivery. The workshop is checking your order.') : due ? tr('Envoyez votre acompte pour lancer la fabrication.', 'Send your deposit to start production.') : tr('Votre acompte est en cours de vérification par l’atelier.', 'The workshop is checking your deposit.')}</p>
@@ -323,6 +384,8 @@ export const ConfirmationPage: React.FC<{ code: string; navigate: Navigate }> = 
           <Row label={tr('Acompte', 'Deposit')}>{isOnDelivery(o) ? tr('À la livraison', 'On delivery') : formatFcfa(o.depositRequired)}</Row>
           <Row label="Notification">{o.notifyChannel === 'whatsapp' ? 'WhatsApp' : 'SMS'} · {o.customerPhone}</Row>
           <Row label={tr('Date prévue', 'Expected')}>{trData(o.dueDate, lang)}</Row>
+          {wish.date && <Row label={tr('Date souhaitée', 'Requested date')}>{longDate(wish.date, lang)}</Row>}
+          {wish.mot && <p className="border-t line pt-2 text-sm break-words"><span className="ink-3">{tr('Petit mot', 'Note')} : </span>« {wish.mot} »</p>}
         </div>
         <div className="flex flex-col sm:flex-row sm:flex-wrap justify-center gap-3 mt-6">
           {(lost || due) && <Btn size="lg" onClick={() => navigate('payment', { commande: o.code })}>{tr('Payer l’acompte', 'Pay the deposit')}</Btn>}

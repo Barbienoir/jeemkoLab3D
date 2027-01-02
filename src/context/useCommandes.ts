@@ -200,7 +200,7 @@ export function useCommandes({ miennes, setMiennes, erreur }: Options) {
   const jetonDe = useCallback((code: string) => refMiennes.current.find((o) => o.code === code)?.trackingToken || carte.current?.get(code)?.commande.trackingToken || '', []);
   const actions = useMemo(
     () => ({
-      message: async (code: string, texte: string) => { recevoir(await serveur.ecrireMessage(jetonDe(code), texte)); },
+      message: async (code: string, texte: string, jeton?: string) => { recevoir(await serveur.ecrireMessage(jeton || jetonDe(code), texte)); },
       acompte: async (code: string, moyen: PaymentMethod) => recevoir(await serveur.annoncerAcompte(jetonDe(code), moyen)),
       avis: async (code: string, note: number, texte: string) => { recevoir(await serveur.laisserAvis(jetonDe(code), note, texte)); },
       retrouver: async (tel: string, code: string) => {

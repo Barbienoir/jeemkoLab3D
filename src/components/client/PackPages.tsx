@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { CircleCheck, Package, Sparkles } from 'lucide-react';
+import { CircleCheck, Package, Sparkles, Trash2 } from 'lucide-react';
 import { useStore } from '../../context/StoreContext';
 import { packTotal } from '../../data/collection';
 import type { Navigate, Product } from '../../types/jeemko';
@@ -7,7 +7,7 @@ import { computeDeposit, formatFcfa } from '../../utils/format';
 import { CartIcon } from '../shared/CartIcon';
 import { ProductThumb } from '../shared/ProductThumb';
 import { BackBtn, Btn, Card, Checks, Chip, cx, Info, Section, useTr } from '../shared/ui';
-import { baseConfig, PageHead, pname, toCartItem } from './parts';
+import { baseConfig, CartAddBtn, PageHead, pname, toCartItem } from './parts';
 import { NotFoundPage } from './InfoPages';
 
 const wrap = 'max-w-[73rem] mx-auto px-4 sm:px-6 pt-6 pb-10';
@@ -71,7 +71,7 @@ export const PackPage: React.FC<{ id: string; navigate: Navigate }> = ({ id, nav
             <Info label={tr('Matière', 'Material')}>PLA+</Info>
             <Info label={`${tr('Acompte', 'Deposit')} (${settings.depositPercent} %)`}>{formatFcfa(computeDeposit(pack.basePrice, settings.depositPercent))}</Info>
           </div>
-          <div className="space-y-2.5"><Btn full size="lg" icon={Sparkles} onClick={() => navigate('pack-builder', { id: pack.id })}>{tr('Composer ce pack', 'Build this pack')}</Btn><Btn full size="lg" tone="navy" onClick={() => addToCart(toCartItem(pack, baseConfig(color)))}><CartIcon className="w-5 h-5" variant="add" />{tr('Ajouter au panier', 'Add to cart')}</Btn></div>
+          <div className="flex gap-2.5"><Btn full size="lg" icon={Sparkles} onClick={() => navigate('pack-builder', { id: pack.id })}>{tr('Composer ce pack', 'Build this pack')}</Btn><CartAddBtn onAdd={() => addToCart(toCartItem(pack, baseConfig(color)))} /></div>
         </Card>
       </div>
       <Section className="mt-5" title={tr('Dans ce pack', 'In this pack')} icon={Package}>
@@ -114,10 +114,10 @@ export const PackBuilderPage: React.FC<{ id: string; navigate: Navigate }> = ({ 
           {rows.map((p) => {
             const on = sel.includes(p.id);
             return (
-              <li key={p.id}><Card className={cx('p-3 flex items-center gap-3.5', !on && 'opacity-90')}>
+              <li key={p.id}><Card className={cx('p-3 flex items-center gap-3.5', !on && 'border-dashed')}>
                 <span className="w-15 h-15 rounded-xl overflow-hidden shrink-0"><ProductThumb name={pname(p, lang)} imageUrl={p.imageUrl} model3d={p.model3d} aspectClass="aspect-square" /></span>
                 <span className="flex-1 min-w-0"><span className="block text-sm font-bold">{pname(p, lang)}</span><span className="block text-xs ink-3 tabular-nums">{formatFcfa(p.basePrice)}</span></span>
-                <Btn tone={on ? 'outline' : 'navy'} className="sm:min-w-36" aria-label={`${on ? tr('Retirer', 'Remove') : tr('Ajouter', 'Add')} ${pname(p, lang)}`} disabled={on && sel.length === 1} onClick={() => setSel((s) => (on ? s.filter((x) => x !== p.id) : [...s, p.id]))}>{on ? tr('Retirer', 'Remove') : tr('Ajouter', 'Add')}</Btn>
+                <button type="button" aria-pressed={on} aria-label={`${on ? tr('Retirer', 'Remove') : tr('Ajouter', 'Add')} ${pname(p, lang)}`} title={on ? tr('Retirer du pack', 'Remove from the pack') : tr('Ajouter au pack', 'Add to the pack')} disabled={on && sel.length === 1} onClick={() => setSel((s) => (on ? s.filter((x) => x !== p.id) : [...s, p.id]))} className={cx('w-12 h-12 rounded-xl inline-flex items-center justify-center shrink-0 transition-colors disabled:opacity-40', on ? 'bg-red-50 accent hover:bg-red-100 dark:bg-red-950/40' : 'bg-jeemko-navy text-white dark:bg-white dark:text-jeemko-navy')}>{on ? <Trash2 className="w-5 h-5" /> : <CartIcon className="w-6 h-6" variant="add" />}</button>
               </Card></li>
             );
           })}
@@ -125,7 +125,7 @@ export const PackBuilderPage: React.FC<{ id: string; navigate: Navigate }> = ({ 
         <Card className="p-5 lg:sticky lg:top-20">
           <h2 className="font-display text-[1.25rem] font-extrabold">{tr('Votre pack', 'Your pack')}</h2>
           <div className="flex items-baseline justify-between gap-3 my-3"><span className="text-sm font-bold">Total</span><span className="font-display text-2xl font-extrabold tabular-nums" aria-live="polite">{formatFcfa(total)}</span></div>
-          <div className="space-y-2.5"><Btn full size="lg" onClick={add}>{tr('Ajouter au panier', 'Add to cart')}</Btn>{firstCustom && <Btn full size="lg" tone="outline" onClick={() => navigate('studio', { productId: firstCustom.id })}>{tr('Personnaliser en 3D', 'Customize in 3D')}</Btn>}</div>
+          <div className="space-y-2.5"><Btn full size="lg" onClick={add}><CartIcon className="w-5 h-5" variant="add" />{tr('Ajouter au panier', 'Add to cart')}</Btn>{firstCustom && <Btn full size="lg" tone="outline" onClick={() => navigate('studio', { productId: firstCustom.id })}>{tr('Personnaliser en 3D', 'Customize in 3D')}</Btn>}</div>
         </Card>
       </div>
     </div>

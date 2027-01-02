@@ -67,6 +67,9 @@ interface PersistedState {
     landmark: string;
     channel: NotifyChannel;
     gift: boolean;
+    giftNote: string;
+    /** Date souhaitée, AAAA-MM-JJ. Vide : dès que possible. */
+    wishDate: string;
   };
   /** Création en attente de validation (écran « Vérifiez votre création ») */
   pendingCreation: Omit<CartItem, 'id'> | null;
@@ -99,6 +102,8 @@ function getDefaultState(): PersistedState {
       landmark: '',
       channel: 'whatsapp',
       gift: false,
+      giftNote: '',
+      wishDate: '',
     },
     pendingCreation: null,
     clientNotes: {},
@@ -178,6 +183,8 @@ export interface NewOrderInput {
   paymentMethod: PaymentMethod;
   sourceQuoteCode?: string;
   gift?: boolean;
+  /** Date souhaitée et petit mot, joints à la commande comme premier message. */
+  note?: string;
 }
 
 interface StoreContextValue extends PersistedState {
@@ -478,10 +485,14 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         devis: input.sourceQuoteCode,
         delaiHeures: Math.max(48, ...input.items.map((it) => findAnyProduct(state.products, it.productId)?.leadTimeHours || 48)),
       });
-      if (!input.sourceQuoteCode) setState((prev) => ({ ...prev, cart: [] }));
+      if (input.note) {
+        const envoi = () => actions.message(order.code, input.note!, order.trackingToken);
+        await envoi().catch(envoi).catch(() => pushToast('La date et le petit mot ne sont pas partis. Écrivez-les à l’atelier depuis le suivi.', 'error'));
+      }
+      if (!input.sourceQuoteCode) setState((prev) => ({ ...prev, cart: [], deliveryDraft: { ...prev.deliveryDraft, gift: false, giftNote: '', wishDate: '' } }));
       return order;
     },
-    [commander, state.products],
+    [actions, commander, pushToast, state.products],
   );
 
   const payOrderDeposit = useCallback((orderCode: string, method: PaymentMethod) => actions.acompte(orderCode, method), [actions]);

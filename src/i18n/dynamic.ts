@@ -129,6 +129,7 @@ const PATTERNS: [RegExp, string][] = [
   [/^Statut : En fabrication · atelier$/, 'Status: printing · workshop'],
   [/^Statut : Contrôle qualité · atelier$/, 'Status: quality check · workshop'],
   [/^Statut : Prête · atelier$/, 'Status: ready · workshop'],
+  [/^La date et le petit mot ne sont pas partis\. Écrivez-les à l’atelier depuis le suivi\.$/, 'The date and the note were not sent. Write them to the workshop from the tracking page.'],
   [/^Fichier (.*)$/, 'File $1'],
   [/^Lot personnalisé · (.*)$/, 'Custom batch · $1'],
 ];

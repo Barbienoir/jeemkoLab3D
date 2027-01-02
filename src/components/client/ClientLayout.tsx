@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Bell, Box, Grid, Globe, Heart, HelpCircle, Home, Menu, MessageCircle, Moon, PackageSearch, Search, Sparkles, Sun, User, X } from 'lucide-react';
+import { Bell, Box, Grid, Globe, Heart, HelpCircle, Home, Menu, MessageCircle, Mic, Moon, PackageSearch, Search, Sparkles, Sun, User, X } from 'lucide-react';
 import { useStore } from '../../context/StoreContext';
 import type { ClientView, Navigate } from '../../types/jeemko';
 import { buildWhatsappUrl } from '../../utils/format';
@@ -70,6 +70,8 @@ export const ClientLayout: React.FC<Props> = ({ currentView, navigate, children 
   const boxed = 'items-center justify-center h-9 rounded-lg border line-strong ink hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors shrink-0';
   const langLabel = tr('Passer en anglais', 'Passer en français');
   const themeLabel = darkMode ? tr('Mode clair', 'Light mode') : tr('Mode sombre', 'Dark mode');
+  const seg = 'flex-1 min-h-10 rounded-lg inline-flex items-center justify-center gap-1.5 text-sm font-bold transition-colors';
+  const segOn = 'bg-jeemko-yellow text-jeemko-navy shadow-sm';
   const footLink = 'min-h-7 text-left hover:text-jeemko-yellow transition-colors';
 
   return (
@@ -189,6 +191,7 @@ export const ClientLayout: React.FC<Props> = ({ currentView, navigate, children 
                 ['studio', tr('Studio 3D', '3D Studio'), Box],
                 ['custom', tr('Sur mesure', 'Custom'), Sparkles],
                 ['track-search', tr('Suivre ma commande', 'Track my order'), PackageSearch],
+                ['assistant', tr('Demander à l’assistant', 'Ask the assistant'), Mic],
                 ['favorites', `${tr('Favoris', 'Favorites')} (${favorites.length})`, Heart],
                 ['account', account ? account.name : tr('Compte', 'Account'), User],
                 ['notifications', `Notifications (${unread})`, Bell],
@@ -197,9 +200,13 @@ export const ClientLayout: React.FC<Props> = ({ currentView, navigate, children 
               ] as [ClientView, string, React.ElementType][]).map(([v, label, I]) => (
                 <button key={v} type="button" onClick={() => go(v)} className={cx('w-full flex items-center gap-3 px-3.5 min-h-11 rounded-xl text-sm font-semibold', isOn(v) ? 'bg-jeemko-navy text-white dark:bg-jeemko-yellow dark:text-jeemko-navy' : 'ink-2 hover:bg-slate-100 dark:hover:bg-slate-800')}><I className="w-[1.125rem] h-[1.125rem] shrink-0" />{label}</button>
               ))}
-              <div className="pt-4 mt-3 border-t line flex gap-2 px-1">
-                <Btn tone="outline" className="flex-1" icon={darkMode ? Sun : Moon} onClick={() => setDarkMode(!darkMode)}>{themeLabel}</Btn>
-                <Btn tone="outline" icon={Globe} onClick={() => setLang(lang === 'fr' ? 'en' : 'fr')} aria-label={langLabel}>{lang.toUpperCase()}</Btn>
+              <div className="pt-4 mt-3 border-t line flex gap-2">
+                <div role="group" aria-label={tr('Thème', 'Theme')} className="flex-1 flex p-1 rounded-xl soft border line">
+                  {([[false, tr('Clair', 'Light'), Sun], [true, tr('Sombre', 'Dark'), Moon]] as [boolean, string, React.ElementType][]).map(([v, l, I]) => <button key={l} type="button" aria-pressed={darkMode === v} onClick={() => setDarkMode(v)} className={cx(seg, darkMode === v ? segOn : 'ink-2')}><I className="w-4 h-4" />{l}</button>)}
+                </div>
+                <div role="group" aria-label={tr('Langue', 'Language')} className="flex p-1 rounded-xl soft border line">
+                  {(['fr', 'en'] as const).map((l) => <button key={l} type="button" aria-pressed={lang === l} aria-label={l === 'fr' ? 'Français' : 'English'} onClick={() => setLang(l)} className={cx(seg, 'px-3', lang === l ? segOn : 'ink-2')}>{l.toUpperCase()}</button>)}
+                </div>
               </div>
             </div>
           </div>

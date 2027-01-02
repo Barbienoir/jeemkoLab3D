@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, ChevronRight, CircleCheck, Copy, Delete, LoaderCircle, LogOut, Package, Palette, ShoppingBag, Trash2, User } from 'lucide-react';
 import { useStore } from '../../context/StoreContext';
-import { priceFor } from '../../data/collection';
+import { photoFor, priceFor } from '../../data/collection';
 import { trData } from '../../i18n/dynamic';
 import type { Navigate, SavedCreation } from '../../types/jeemko';
 import { computeDeposit, formatFcfa, normalizePhone, quoteStatusLabel } from '../../utils/format';
@@ -270,7 +270,7 @@ const CreationThumb: React.FC<{ c: SavedCreation; aspect?: string }> = ({ c, asp
   const { findProduct, colors } = useStore();
   const p = findProduct(c.productId);
   const color = colors.find((x) => x.id === c.config.colorId);
-  return <span className="relative block"><ProductThumb name={c.productName} imageUrl={p?.imageUrl} model3d={p?.model3d || 'stl-custom'} colorHex={color?.hex} aspectClass={aspect} /><span className="absolute bottom-2.5 left-2.5 w-7 h-7 rounded-full border-2 border-white shadow" style={{ backgroundColor: color?.hex }} title={color?.name} /></span>;
+  return <span className="relative block"><ProductThumb name={c.productName} imageUrl={p && photoFor(p, c.config.colorId)} model3d={p?.model3d || 'stl-custom'} colorHex={color?.hex} aspectClass={aspect} /><span className="absolute bottom-2.5 left-2.5 w-7 h-7 rounded-full border-2 border-white shadow" style={{ backgroundColor: color?.hex }} title={color?.name} /></span>;
 };
 export const CreationsPage: React.FC<{ navigate: Navigate }> = ({ navigate }) => {
   const { savedCreations } = useStore();

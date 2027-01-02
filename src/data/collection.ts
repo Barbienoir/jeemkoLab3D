@@ -250,3 +250,12 @@ export const BUSINESS_GALLERY = pick('Plaque de bureau', 'Pot hexagonal', 'Ensem
 
 export const DISTRICTS = ['Almadies', 'Biscuiterie', 'Bel Air', 'Castors', 'Dieuppeul', 'Fann', 'Fass', 'Grand Dakar', 'Grand Yoff', 'Guédiawaye', 'Hann Maristes', 'HLM', 'Keur Massar', 'Liberté', 'Malika', 'Mbao', 'Médina', 'Mermoz', 'Ngor', 'Ouakam', 'Parcelles Assainies', 'Pikine', 'Plateau', 'Point E', 'Rufisque', 'Sacré-Cœur', 'Sicap', 'Thiaroye', 'Yeumbeul', 'Yoff'];
 export const REGIONS = ['Diourbel', 'Fatick', 'Kaffrine', 'Kaolack', 'Kédougou', 'Kolda', 'Louga', 'Matam', 'Mbour', 'Saint-Louis', 'Sédhiou', 'Tambacounda', 'Thiès', 'Touba', 'Ziguinchor'];
+
+/** Objets photographiés dans chaque couleur : la photo suit la couleur choisie. Une photo changée par l’atelier reste prioritaire. */
+const COLOR_PHOTOS: Record<string, { from: string; colors: string[] }> = {
+  'support-telephone': { from: 'photos/prod-phone-stand.webp', colors: ['yellow', 'black', 'white', 'blue', 'powder-pink', 'red', 'gray', 'orange', 'rose', 'green', 'teal', 'gold'] },
+};
+export function photoFor(p: Product, colorId: string): string | undefined {
+  const c = COLOR_PHOTOS[p.id];
+  return c && p.imageUrl === c.from && c.colors.includes(colorId) ? `photos/${p.id}/${colorId}.webp` : p.imageUrl;
+}

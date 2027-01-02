@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { Heart, Palette, ZoomIn } from 'lucide-react';
 import { useStore } from '../../context/StoreContext';
-import { hasSizes } from '../../data/collection';
+import { hasSizes, photoFor } from '../../data/collection';
 import type { GalleryItem } from '../../data/collection';
 import type { CartItem, CustomizationConfig, FilamentColor, Navigate, Product, ProductSize } from '../../types/jeemko';
 import { formatFcfa } from '../../utils/format';
@@ -18,7 +18,7 @@ export function baseConfig(color: FilamentColor, patch: Partial<CustomizationCon
 }
 
 export function toCartItem(p: Product, config: CustomizationConfig, quantity = 1, unitPrice = p.basePrice): Omit<CartItem, 'id'> {
-  return { productId: p.id, productName: p.name, unitPrice, quantity, imageUrl: p.imageUrl, model3d: p.model3d, config };
+  return { productId: p.id, productName: p.name, unitPrice, quantity, imageUrl: photoFor(p, config.colorId), model3d: p.model3d, config };
 }
 
 /** Nom d’un article dans la langue choisie, à partir du catalogue. */

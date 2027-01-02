@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowRight, Box, Layers, Minus, Package, Plus, Search, SearchX, SlidersHorizontal, Sparkles, X } from 'lucide-react';
 import { useStore } from '../../context/StoreContext';
-import { COLLECTION_SHOP, dimsFor } from '../../data/collection';
+import { photoFor, COLLECTION_SHOP, dimsFor } from '../../data/collection';
 import type { Navigate, Product, UniverseId } from '../../types/jeemko';
 import { computeDeposit, formatFcfa } from '../../utils/format';
 import { BrandMotif } from '../shared/BrandMotif';
@@ -199,7 +199,7 @@ export const ProductPage: React.FC<{ id: string; navigate: Navigate }> = ({ id, 
                 <Viewer3D modelKind={product.model3d} colorHex={color.hex} finish={color.finish} darkBg={darkMode} heightClass="aspect-[4/3]" labels={{ front: tr('Face', 'Front'), spin: '360°', reset: tr('Recentrer', 'Recenter') }} />
               </React.Suspense>
             ) : (
-              <ProductThumb name={name} imageUrl={product.imageUrl} model3d={product.model3d} colorHex={color.hex} />
+              <ProductThumb name={name} imageUrl={photoFor(product, colorId)} model3d={product.model3d} colorHex={color.hex} />
             )}
           </div>
           {has3d && product.imageUrl && (

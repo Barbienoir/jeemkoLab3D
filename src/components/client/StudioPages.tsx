@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, ArrowRight, Ban, Box, Check, Heart, Image as ImageIcon, Lightbulb, Mic, Palette, ShieldCheck, Sparkles, Star, Tag, Trash2, Type, Upload } from 'lucide-react';
 import { useStore } from '../../context/StoreContext';
-import { dimsFor, hasSizes, priceFor, STUDIO_IDS } from '../../data/collection';
+import { dimsFor, hasSizes, photoFor, priceFor, STUDIO_IDS } from '../../data/collection';
 import type { CustomizationConfig, LogoPreset, Navigate, Product, ProductSize, TextFontStyle } from '../../types/jeemko';
 import { computeDeposit, formatFcfa, sizeDimensions } from '../../utils/format';
 import { listen } from '../../utils/speech';
@@ -142,7 +142,7 @@ export const StudioPage: React.FC<{ params: Record<string, string>; navigate: Na
       {models.map((m) => (
         <button key={m.id} type="button" aria-pressed={m.id === product.id} onClick={() => { setPid(m.id); setPhoto(false); }} className={cx(tile(m.id === product.id), 'text-left overflow-visible flex flex-col')}>
           {m.id === product.id && <Tick />}
-          <span className="block w-full rounded-t-[0.625rem] overflow-hidden"><ProductThumb name={pname(m, lang)} imageUrl={m.imageUrl} model3d={m.model3d} aspectClass="aspect-[8/5]" /></span>
+          <span className="block w-full rounded-t-[0.625rem] overflow-hidden"><ProductThumb name={pname(m, lang)} imageUrl={photoFor(m, colorId)} model3d={m.model3d} aspectClass="aspect-[8/5]" /></span>
           <span className="px-2.5 py-2 block"><span className="block text-sm font-bold leading-tight">{pname(m, lang)}</span><span className="block text-xs ink-3 mt-0.5 tabular-nums">{formatFcfa(m.basePrice)}</span><span className="block text-xs font-semibold warn mt-1 leading-tight">{canChange(m)}</span></span>
         </button>
       ))}
@@ -284,11 +284,11 @@ export const StudioPage: React.FC<{ params: Record<string, string>; navigate: Na
               {photoOnly
                 ? <TaggedPhoto name={pname(product, lang)} imageUrl={product.imageUrl} model3d={product.model3d} config={config()} />
                 : <Viewer3D modelKind={product.model3d} colorHex={color.hex} text={text} textColorHex={inkHex[ink] || '#14181F'} fontStyle={font} finish={color.finish} size={sized ? size : 'S'} logoPreset={logo} customLogoDataUrl={logoFile?.url} tagHex={hasTag ? tagColor.hex : undefined} darkBg={darkMode} showControls={false} heightClass="aspect-[4/3]" view={view} />}
-              {!photoOnly && product.imageUrl && <div aria-hidden={!photo} className={cx('absolute inset-0 transition-opacity duration-200', photo ? 'opacity-100' : 'opacity-0 pointer-events-none')}><ProductThumb name={pname(product, lang)} imageUrl={product.imageUrl} model3d={product.model3d} aspectClass="h-full" /></div>}
+              {!photoOnly && product.imageUrl && <div aria-hidden={!photo} className={cx('absolute inset-0 transition-opacity duration-200', photo ? 'opacity-100' : 'opacity-0 pointer-events-none')}><ProductThumb name={pname(product, lang)} imageUrl={photoFor(product, colorId)} model3d={product.model3d} aspectClass="h-full" /></div>}
             </div>
             {!photoOnly && <div className="p-3 sm:p-4 flex flex-wrap gap-2">
               {([['spin', '360°'], ['front', tr('Face', 'Front')], ['back', tr('Dos', 'Back')], ['side', tr('Profil', 'Side')]] as ['spin' | 'front' | 'back' | 'side', string][]).map(([k, l]) => <Btn key={k} tone="outline" size="sm" icon={k === 'spin' ? Box : undefined} aria-pressed={!photo && view.kind === k} className={cx('!min-h-10', !photo && view.kind === k && '!border-jeemko-yellow !border-2')} onClick={() => { setPhoto(false); setView((v) => ({ kind: k, n: v.n + 1 })); }}>{l}</Btn>)}
-              {product.imageUrl && <Btn tone="outline" size="sm" icon={ImageIcon} aria-pressed={photo} className={cx('!min-h-10', photo && '!border-jeemko-yellow !border-2')} onClick={() => setPhoto(true)}>{tr('Photo réelle', 'Real photo')}</Btn>}
+              {product.imageUrl && <Btn tone="outline" size="sm" icon={ImageIcon} aria-pressed={photo} className={cx('!min-h-10', photo && '!border-jeemko-yellow !border-2')} onClick={() => setPhoto(true)}>{'Photo'}</Btn>}
             </div>}
           </Card>
           {mode === 'advanced' && <Card className="p-5 sm:p-6"><h2 className="text-sm font-bold mb-4">{tr('Choisissez votre objet', 'Choose your object')}</h2>{modelGrid('grid-cols-2 min-[26rem]:grid-cols-3 sm:grid-cols-4')}</Card>}
